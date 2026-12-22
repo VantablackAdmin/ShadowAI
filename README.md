@@ -14,18 +14,19 @@ Open http://localhost:5100 and set the admin password (12 characters or more).
 ## What works now
 
 - AI tool list with Review, Approved and Blocked
-- Windows and Linux agents: block Blocked tools' domains in Edge and Chrome (and Chromium on Linux), report watched apps that are running
+- Windows and Linux agents: block Blocked tools' domains in Edge, Chrome and Firefox (and Chromium on Linux), report watched apps that are running
 - Devices page: download the agent, see which devices are online, remove a device
 - Activity page: visits to listed AI sites and AI apps found running, with the user and the device
 - Users page: block or allow a tool for one person (Windows)
 - 5 device limit
 - Admin sign in
 
-Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), Firefox and other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses, agent updates.
+Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses, agent updates.
 
 ## Connect agents
 
-Run these on the hub computer, in Windows (not WSL, so other machines can reach it).
+Run these on the hub computer. On Windows use PowerShell, not WSL, so other machines can reach it.
+A Linux hub works too: do steps 1 and 4, build the agents you need, and open TCP port 5443 if it has a firewall.
 
 1. Create `src/ShadowAI.Hub/appsettings.Local.json`:
 
@@ -82,26 +83,28 @@ Needs a 64-bit Intel or AMD machine with systemd. On the device:
 | Remove | `sudo sh /opt/shadowai-agent/uninstall.sh` |
 
 The agent writes `shadowai.json` into each browser's managed policy folder. If another policy file
-also sets `URLBlocklist`, the browser uses only one of the two lists. Firefox is not covered, and
-Snap or Flatpak browsers may not read these folders. If the device cannot resolve the hub's computer
+also sets `URLBlocklist`, the browser uses only one of the two lists. For Firefox it adds to
+`/etc/firefox/policies/policies.json` and keeps what is already there. That file hides any `policies.json` in
+Firefox's own install folder. Snap or Flatpak browsers may not read these folders.
+**Restart Firefox after a change**, since it reads its policy only when it starts. If the device cannot resolve the hub's computer
 name, set `AgentHost` to the hub's IP address and download again.
 
 ## Website visits
 
-The agent reads browser history (Edge, Chrome, Brave, Chromium) once a minute and reports only visits to
+The agent reads browser history (Edge, Chrome, Brave, Chromium, Firefox) once a minute and reports only visits to
 sites on the tool list: the listed domain, the browser, the user and the time. Page addresses, other sites
 and anything from before the agent was installed stay on the device. Visits synced from a person's other
-devices are skipped. Browsers keep no history for private windows or blocked pages, so those are not seen.
+devices are skipped, except in Firefox, which does not mark them. Browsers keep no history for private windows or blocked pages, so those are not seen.
 
 Tell staff that AI use is logged by user name before you turn this on. Some states require notice.
 
 ## User rules
 
-A rule under Users overrides the company status for one person. It applies in Edge and Chrome on Windows,
-within a minute or two while that person is signed in. The first time someone signs in to a device with
+A rule under Users overrides the company status for one person. It applies in Edge, Chrome and Firefox on
+Windows, within a minute or two while that person is signed in. Firefox needs a restart. The first time someone signs in to a device with
 user rules, sites are open until that first check.
 
-If Group Policy sets `URLBlocklist` for the computer, browsers ignore lists for single users. The agent then
+If Group Policy sets `URLBlocklist` (or `WebsiteFilter` for Firefox) for the computer, browsers ignore lists for single users. The agent then
 applies the company setting to everyone and says so under Devices. Linux works the same way, since its
 browsers take one list for the whole device.
 

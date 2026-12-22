@@ -45,7 +45,7 @@ else
             <p class="help">The status is for everyone. To change it for one person, open them under <a href="/users">Users</a>@(_rules == 0 ? "." : $", where {_rules} {(_rules == 1 ? "person has" : "people have")} their own rule for this tool.")</p>
         }
         <label>Websites, one per line <textarea name="Input.Domains" rows="4" placeholder="example.com" aria-describedby="sites-help">@Input.Domains</textarea></label>
-        <p class="help" id="sites-help">When the tool is Blocked, these sites and their subdomains will not open in Edge or Chrome. Visits show under Activity.</p>
+        <p class="help" id="sites-help">When the tool is Blocked, these sites and their subdomains will not open in Edge, Chrome or Firefox. Visits show under Activity.</p>
         <label>App process names, one per line <textarea name="Input.Signatures" rows="3" placeholder="example.exe" aria-describedby="apps-help">@Input.Signatures</textarea></label>
         <p class="help" id="apps-help">Shown under Activity when one is running. Apps are reported, not stopped, even when the tool is Blocked.</p>
         <div class="actions">

@@ -4,14 +4,17 @@ using Microsoft.Win32;
 
 namespace ShadowAI.Agent;
 
-/// <summary>Blocks sites with the URLBlocklist policy built into Edge and Chrome.</summary>
+/// <summary>Blocks sites with the policies built into Edge, Chrome and Firefox.</summary>
 public static class Blocklist
 {
     private static readonly string[] Keys =
     [
         @"SOFTWARE\Policies\Microsoft\Edge\URLBlocklist",
         @"SOFTWARE\Policies\Google\Chrome\URLBlocklist",
+        FirefoxKey,
     ];
+
+    private const string FirefoxKey = @"SOFTWARE\Policies\Mozilla\Firefox\WebsiteFilter\Block";
 
     public const string LinuxProblem = "User rules do not apply here. Linux browsers take one list for the whole device, so everyone gets the company setting.";
     public const string GroupPolicyProblem = "User rules do not apply here. Group Policy already sets a site block list for the whole device, and browsers then ignore lists for single users.";
@@ -45,7 +48,8 @@ public static class Blocklist
         if (OperatingSystem.IsLinux())
         {
             WriteLinux(everyone, LinuxFolders);
-            return perUser is null ? null : LinuxProblem;
+            var firefox = FirefoxPolicy.WriteLinux(everyone, FirefoxPolicy.LinuxPath, file.Load(), file);
+            return firefox ?? (perUser is null ? null : LinuxProblem);
         }
         if (!OperatingSystem.IsWindows()) return null;
 
@@ -142,6 +146,8 @@ public static class Blocklist
     [SupportedOSPlatform("windows")]
     private static void Write(RegistryKey root, string path, string owner, List<string> domains, State state, StateFile file)
     {
+        var firefox = path.EndsWith(FirefoxKey);
+        if (firefox) domains = [.. domains.Select(FirefoxPolicy.Pattern)];
         var before = state.Added.GetValueOrDefault(owner) ?? [];
         if (domains.Count == 0 && before.Count == 0) return;
 
@@ -162,7 +168,14 @@ public static class Blocklist
             empty = entries.Count == 0 && key.SubKeyCount == 0;
         }
         // An empty list for the device still counts as a list, and would hide the lists for users.
-        if (empty) root.DeleteSubKey(path, throwOnMissingSubKey: false);
+        if (empty)
+        {
+            root.DeleteSubKey(path, throwOnMissingSubKey: false);
+            // For Firefox the same goes for WebsiteFilter, the key above it.
+            var parent = Path.GetDirectoryName(path)!;
+            using (var key = firefox ? root.OpenSubKey(parent) : null) empty = key is { SubKeyCount: 0, ValueCount: 0 };
+            if (empty) root.DeleteSubKey(parent, throwOnMissingSubKey: false);
+        }
         file.Save(state);
     }
 }

@@ -98,6 +98,25 @@ Check("Linux policy written", File.ReadAllText(written) == """{"URLBlocklist":["
 Blocklist.WriteLinux([], [policyFolder]);
 Check("Linux policy removed", !File.Exists(written));
 
+var firefoxPath = Path.Combine(folder, "firefox", "policies.json");
+var stateFile = new StateFile(Path.Combine(folder, "agent"));
+string? Firefox(params string[] domains) => FirefoxPolicy.WriteLinux([.. domains], firefoxPath, stateFile.Load(), stateFile);
+Firefox("a.example");
+Check("Firefox policy written", File.ReadAllText(firefoxPath).Contains("*://*.a.example/*"));
+Firefox();
+Check("Firefox policy removed with its file", !File.Exists(firefoxPath));
+const string theirs = """{"policies":{"DisableTelemetry":true,"WebsiteFilter":{"Block":["*://theirs.example/*"]}}}""";
+File.WriteAllText(firefoxPath, theirs);
+Firefox("a.example");
+Firefox("b.example");
+var mixed = File.ReadAllText(firefoxPath);
+Check("Firefox keeps other settings and swaps its own", mixed.Contains("DisableTelemetry") && mixed.Contains("theirs.example") && mixed.Contains("b.example") && !mixed.Contains("a.example"));
+Firefox();
+Check("Firefox lifting leaves the rest as it was", System.Text.Json.Nodes.JsonNode.DeepEquals(
+    System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(firefoxPath)), System.Text.Json.Nodes.JsonNode.Parse(theirs)));
+File.WriteAllText(firefoxPath, "{ broken");
+Check("Firefox leaves a broken file alone and says so", Firefox("a.example") is not null && File.ReadAllText(firefoxPath) == "{ broken");
+
 Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "All passed." : $"{failed} failed.");
 return failed == 0 ? 0 : 1;

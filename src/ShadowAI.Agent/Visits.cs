@@ -11,21 +11,46 @@ public record Visit(string Tool, string Domain, string Browser, string User, Dat
 /// </summary>
 public class Visits(string workFolder)
 {
-    private static readonly (string Browser, string Folder)[] Browsers = OperatingSystem.IsWindows()
+    /// <summary>Folder holds one folder per browser profile, and each of those holds the history file.</summary>
+    private record Browser(string Name, string Folder, bool Firefox = false)
+    {
+        public string File => Firefox ? "places.sqlite" : "History";
+    }
+
+    private static readonly Browser[] Browsers = OperatingSystem.IsWindows()
         ?
         [
-            ("Edge", @"AppData\Local\Microsoft\Edge\User Data"),
-            ("Chrome", @"AppData\Local\Google\Chrome\User Data"),
-            ("Brave", @"AppData\Local\BraveSoftware\Brave-Browser\User Data"),
+            new("Edge", @"AppData\Local\Microsoft\Edge\User Data"),
+            new("Chrome", @"AppData\Local\Google\Chrome\User Data"),
+            new("Brave", @"AppData\Local\BraveSoftware\Brave-Browser\User Data"),
+            new("Firefox", @"AppData\Roaming\Mozilla\Firefox\Profiles", Firefox: true),
         ]
         :
         [
-            ("Edge", ".config/microsoft-edge"),
-            ("Chrome", ".config/google-chrome"),
-            ("Chromium", ".config/chromium"),
-            ("Chromium", "snap/chromium/common/chromium"),
-            ("Brave", ".config/BraveSoftware/Brave-Browser"),
+            new("Edge", ".config/microsoft-edge"),
+            new("Chrome", ".config/google-chrome"),
+            new("Chromium", ".config/chromium"),
+            new("Chromium", "snap/chromium/common/chromium"),
+            new("Brave", ".config/BraveSoftware/Brave-Browser"),
+            new("Firefox", ".mozilla/firefox", Firefox: true),
+            new("Firefox", ".config/mozilla/firefox", Firefox: true),
+            new("Firefox", "snap/firefox/common/.mozilla/firefox", Firefox: true),
+            new("Firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox", Firefox: true),
         ];
+
+    // visit_source lists visits that were synced from the user's other devices or imported. Leave those out.
+    private const string ChromeQuery = """
+        SELECT u.url, v.visit_time FROM visits v JOIN urls u ON u.id = v.url
+        WHERE v.visit_time > $after AND v.id NOT IN (SELECT id FROM visit_source)
+        ORDER BY v.visit_time
+        """;
+
+    // Firefox does not mark synced visits, so those cannot be told apart.
+    private const string FirefoxQuery = """
+        SELECT p.url, v.visit_date FROM moz_historyvisits v JOIN moz_places p ON p.id = v.place_id
+        WHERE v.visit_date > $after
+        ORDER BY v.visit_date
+        """;
 
     private const long SizeLimit = 1L << 30;
     private readonly Dictionary<string, DateTime> _unchanged = [];
@@ -35,12 +60,11 @@ public class Visits(string workFolder)
     {
         var found = new List<Visit>();
         foreach (var account in accounts)
-            foreach (var (browser, folder) in Browsers)
+            foreach (var browser in Browsers)
             {
-                var root = Path.Combine(account.Home, folder);
+                var root = Path.Combine(account.Home, browser.Folder);
                 if (!Directory.Exists(root)) continue;
-                // One folder per browser profile: Default, Profile 1 and so on.
-                foreach (var file in Directory.EnumerateDirectories(root).Select(d => Path.Combine(d, "History")))
+                foreach (var file in Directory.EnumerateDirectories(root).Select(d => Path.Combine(d, browser.File)))
                 {
                     try { found.AddRange(Read(file, browser, account.Name, tools, last, since)); }
                     // Copied in the middle of a write, or locked. The next cycle tries again from the same point.
@@ -53,36 +77,33 @@ public class Visits(string workFolder)
     /// <summary>Reads every history file again next time, changed or not.</summary>
     public void Forget() => _unchanged.Clear();
 
-    private List<Visit> Read(string path, string browser, string user, List<WatchedTool> tools, Dictionary<string, long> last, DateTimeOffset since)
+    private List<Visit> Read(string path, Browser browser, string user, List<WatchedTool> tools, Dictionary<string, long> last, DateTimeOffset since)
     {
         // The user controls this file and the agent runs with full rights, so take plain files of a sane size only.
         var info = new FileInfo(path);
         if (!info.Exists || info.LinkTarget is not null || info.Length is 0 or > SizeLimit) return [];
-        var written = info.LastWriteTimeUtc;
+        // Firefox keeps recent changes in a second file next to it.
+        var recent = new FileInfo(path + "-wal");
+        var hasRecent = browser.Firefox && recent.Exists && recent.LinkTarget is null && recent.Length is > 0 and <= SizeLimit;
+        var written = hasRecent && recent.LastWriteTimeUtc > info.LastWriteTimeUtc ? recent.LastWriteTimeUtc : info.LastWriteTimeUtc;
         if (_unchanged.TryGetValue(path, out var seen) && seen == written) return [];
 
-        // The browser keeps its history open, so read a copy.
+        // The browser keeps its history open, so work on a copy.
         Directory.CreateDirectory(workFolder);
         var copy = Path.Combine(workFolder, "history.tmp");
         try
         {
-            using (var from = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var to = File.Create(copy))
-                from.CopyTo(to);
+            Copy(path, copy);
+            if (hasRecent) Copy(recent.FullName, copy + "-wal");
 
             using var db = new SqliteConnection(new SqliteConnectionStringBuilder
-                { DataSource = copy, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+                { DataSource = copy, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
             db.Open();
             using var command = db.CreateCommand();
             command.CommandText = "PRAGMA trusted_schema = OFF";
             command.ExecuteNonQuery();
-            // visit_source lists visits that were synced from the user's other devices or imported. Leave those out.
-            command.CommandText = """
-                SELECT u.url, v.visit_time FROM visits v JOIN urls u ON u.id = v.url
-                WHERE v.visit_time > $after AND v.id NOT IN (SELECT id FROM visit_source)
-                ORDER BY v.visit_time
-                """;
-            var newest = last.GetValueOrDefault(path, ToChrome(since));
+            command.CommandText = browser.Firefox ? FirefoxQuery : ChromeQuery;
+            var newest = last.GetValueOrDefault(path, browser.Firefox ? since.ToUnixTimeMilliseconds() * 1000 : ToChrome(since));
             command.Parameters.AddWithValue("$after", newest);
 
             var found = new List<Visit>();
@@ -91,13 +112,23 @@ public class Visits(string workFolder)
                 {
                     newest = row.GetInt64(1);
                     if (Match(row.GetString(0), tools) is var (tool, domain))
-                        found.Add(new(tool, domain, browser, user, FromChrome(newest)));
+                        found.Add(new(tool, domain, browser.Name, user, browser.Firefox ? DateTimeOffset.UnixEpoch.AddMicroseconds(newest) : FromChrome(newest)));
                 }
             last[path] = newest;
             _unchanged[path] = written;
             return found;
         }
-        finally { File.Delete(copy); }
+        finally
+        {
+            foreach (var end in new[] { "", "-wal", "-shm", "-journal" }) File.Delete(copy + end);
+        }
+    }
+
+    private static void Copy(string source, string target)
+    {
+        using var from = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var to = File.Create(target);
+        from.CopyTo(to);
     }
 
     /// <summary>The listed tool and domain a URL belongs to. Subdomains count, and the longest listed domain wins.</summary>

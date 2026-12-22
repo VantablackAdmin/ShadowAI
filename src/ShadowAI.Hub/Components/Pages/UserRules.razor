@@ -14,7 +14,7 @@
 else
 {
     <h1>@_user.Name</h1>
-    <p class="help">Applies in Edge and Chrome on Windows, a minute or two after this person is signed in. On Linux everyone on the device gets the company setting.</p>
+    <p class="help">Applies in Edge, Chrome and Firefox on Windows, a minute or two after this person is signed in. Firefox needs a restart. On Linux everyone on the device gets the company setting.</p>
     <form method="post" @formname="rules" @onsubmit="Save">
         <AntiforgeryToken />
         @foreach (var tool in _tools)
