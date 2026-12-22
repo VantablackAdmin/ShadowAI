@@ -73,25 +73,29 @@ public static class Launch
 
     private static string[] WindowsArguments(int id)
     {
-        // 0x1000 is the right to ask for basic facts about a process.
+        var text = AskForCommandLine(id) ?? ReadCommandLine(id);
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        var list = CommandLineToArgvW(text, out var count);
+        if (list == IntPtr.Zero) return [];
+        try { return [.. Enumerable.Range(0, count).Select(i => Marshal.PtrToStringUni(Marshal.ReadIntPtr(list, i * IntPtr.Size)) ?? "")]; }
+        finally { LocalFree(list); }
+    }
+
+    // The direct way, in Windows 8.1 and later. It needs only the right to ask for basic facts.
+    private static string? AskForCommandLine(int id)
+    {
         var process = OpenProcess(0x1000, false, id);
-        if (process == IntPtr.Zero) return [];
+        if (process == IntPtr.Zero) return null;
         var buffer = IntPtr.Zero;
         try
         {
             // 60 asks for the command line. The first call says how much room it needs.
             _ = NtQueryInformationProcess(process, 60, IntPtr.Zero, 0, out var size);
-            if (size is <= 0 or > 1 << 20) return [];
+            if (size is <= 0 or > 1 << 20) return null;
             buffer = Marshal.AllocHGlobal(size);
-            if (NtQueryInformationProcess(process, 60, buffer, size, out _) != 0) return [];
+            if (NtQueryInformationProcess(process, 60, buffer, size, out _) != 0) return null;
             // It answers with a length, then a pointer to the text.
-            var text = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, IntPtr.Size), (ushort)Marshal.ReadInt16(buffer) / 2);
-            if (string.IsNullOrWhiteSpace(text)) return [];
-
-            var list = CommandLineToArgvW(text, out var count);
-            if (list == IntPtr.Zero) return [];
-            try { return [.. Enumerable.Range(0, count).Select(i => Marshal.PtrToStringUni(Marshal.ReadIntPtr(list, i * IntPtr.Size)) ?? "")]; }
-            finally { LocalFree(list); }
+            return Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, IntPtr.Size), (ushort)Marshal.ReadInt16(buffer) / 2);
         }
         finally
         {
@@ -100,9 +104,36 @@ public static class Launch
         }
     }
 
+    // The older way: every process keeps its command line in its own memory, at a fixed place on 64-bit Windows.
+    private static string? ReadCommandLine(int id)
+    {
+        if (!Environment.Is64BitProcess) return null;
+        // 0x0410 is the right to query it and to read its memory.
+        var process = OpenProcess(0x0410, false, id);
+        if (process == IntPtr.Zero) return null;
+        try
+        {
+            var basic = new long[6];
+            if (NtQueryBasicInformation(process, 0, basic, 48, out _) != 0) return null;
+            if (Read(process, basic[1] + 0x20, 8) is not { } parameters) return null;
+            if (Read(process, BitConverter.ToInt64(parameters) + 0x70, 16) is not { } line) return null;
+            return Read(process, BitConverter.ToInt64(line, 8), BitConverter.ToUInt16(line)) is { } text
+                ? System.Text.Encoding.Unicode.GetString(text) : null;
+        }
+        finally { CloseHandle(process); }
+    }
+
+    private static byte[]? Read(IntPtr process, long address, int size)
+    {
+        var bytes = new byte[size];
+        return ReadProcessMemory(process, (IntPtr)address, bytes, size, out var read) && read == size ? bytes : null;
+    }
+
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(int access, bool inherit, int id);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] private static extern IntPtr LocalFree(IntPtr memory);
     [DllImport("ntdll.dll")] private static extern int NtQueryInformationProcess(IntPtr process, int what, IntPtr buffer, int size, out int needed);
+    [DllImport("ntdll.dll", EntryPoint = "NtQueryInformationProcess")] private static extern int NtQueryBasicInformation(IntPtr process, int what, [Out] long[] facts, int size, out int needed);
+    [DllImport("kernel32.dll")] private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, [Out] byte[] bytes, IntPtr size, out IntPtr read);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr CommandLineToArgvW(string line, out int count);
 }
