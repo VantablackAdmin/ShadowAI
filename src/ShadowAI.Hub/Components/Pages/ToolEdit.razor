@@ -6,12 +6,12 @@
 @inject NavigationManager Nav
 
 <PageTitle>@(Id == 0 ? "Add a tool" : "Edit tool")</PageTitle>
-<div class="panel">
+<div class="panel pad form">
 <h1>@(Id == 0 ? "Add a tool" : "Edit tool")</h1>
 
 @if (_missing)
 {
-    <p>That tool no longer exists. <a href="/">Back to the list</a></p>
+    <p>That tool no longer exists. <a href="/tools">Back to the list</a></p>
 }
 else
 {
@@ -45,12 +45,12 @@ else
             <p class="help">The status is for everyone. To change it for one person, open them under <a href="/users">Users</a>@(_rules == 0 ? "." : $", where {_rules} {(_rules == 1 ? "person has" : "people have")} their own rule for this tool.")</p>
         }
         <label>Websites, one per line <textarea name="Input.Domains" rows="4" placeholder="example.com" aria-describedby="sites-help">@Input.Domains</textarea></label>
-        <p class="help" id="sites-help">When the tool is Blocked, these sites and their subdomains will not open in Edge, Chrome or Firefox. Visits show under Activity.</p>
+        <p class="help" id="sites-help">When the tool is Blocked, these sites and their subdomains will not open in Edge, Chrome or Firefox. Other browsers and apps lose the exact sites listed and their www names, so list subdomains such as api.example.com too.</p>
         <label>App process names, one per line <textarea name="Input.Signatures" rows="3" placeholder="example.exe" aria-describedby="apps-help">@Input.Signatures</textarea></label>
-        <p class="help" id="apps-help">Shown under Activity when one is running. Apps are reported, not stopped, even when the tool is Blocked.</p>
+        <p class="help" id="apps-help">Shown under Activity when one is running. Blocking does not close the app, but it can no longer reach the websites above.</p>
         <div class="actions">
             <button type="submit">Save</button>
-            <a class="button secondary" href="/">Cancel</a>
+            <a class="button secondary" href="/tools">Cancel</a>
         </div>
     </form>
 
@@ -105,14 +105,14 @@ else
             Domains = Lines(Input.Domains),
             Signatures = Lines(Input.Signatures),
         });
-        if (_error is null) Nav.NavigateTo("/");
+        if (_error is null) Nav.NavigateTo("/tools");
     }
 
     private void Delete()
     {
         Store.Delete(Id);
         Users.ForgetTool(Id);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo("/tools");
     }
 
     private static List<string> Lines(string? text) =>

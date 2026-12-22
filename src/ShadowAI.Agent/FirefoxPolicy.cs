@@ -14,8 +14,9 @@ public static class FirefoxPolicy
 
     /// <summary>
     /// Adds the domains to the file and keeps everything else in it. Returns what got in the way, if anything.
+    /// Adds to restored when someone had taken the entries out.
     /// </summary>
-    public static string? WriteLinux(List<string> domains, string path, State state, StateFile file)
+    public static string? WriteLinux(List<string> domains, string path, State state, StateFile file, List<string> restored)
     {
         var before = state.Added.GetValueOrDefault(path) ?? [];
         if (domains.Count == 0 && before.Count == 0) return null;
@@ -30,6 +31,8 @@ public static class FirefoxPolicy
         var policies = root["policies"] as JsonObject ?? [];
         var filter = policies["WebsiteFilter"] as JsonObject ?? [];
         var current = (filter["Block"] as JsonArray ?? []).Select(n => n?.ToString() ?? "").ToList();
+
+        if (before.Any(p => !current.Contains(p))) restored.Add("Firefox policy");
 
         // Someone else's entries stay, and only the ones this agent added are swapped.
         var others = current.Where(p => !before.Contains(p)).ToList();

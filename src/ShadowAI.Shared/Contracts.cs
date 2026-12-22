@@ -19,6 +19,12 @@ public record WatchedTool(string Name, List<string> Processes, List<string> Doma
 
 public record AgentEvent(DateTimeOffset Time, string Tool, string User, string Details);
 
+public static class AgentEvents
+{
+    /// <summary>The tool name on a report that someone changed a block on the device and the agent put it back.</summary>
+    public const string PutBack = "Block put back";
+}
+
 public static class AgentHeaders
 {
     public const string DeviceId = "X-Device-Id";

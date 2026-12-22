@@ -6,6 +6,8 @@ public enum ToolStatus { Review, Approved, Blocked }
 public static class StatusText
 {
     public static string Label(this ToolStatus status) => status == ToolStatus.Review ? "Needs review" : status.ToString();
+    /// <summary>What the button that sets it says.</summary>
+    public static string Verb(this ToolStatus status) => status switch { ToolStatus.Approved => "Approve", ToolStatus.Blocked => "Block", _ => "Review again" };
 }
 
 public static class Categories

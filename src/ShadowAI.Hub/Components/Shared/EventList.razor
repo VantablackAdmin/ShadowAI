@@ -1,0 +1,24 @@
+<ul class="list">
+    @foreach (var e in Events)
+    {
+        <li>
+            <div class="grow">
+                <strong>@e.Tool</strong>
+                @if (e.Tool == ShadowAI.Shared.AgentEvents.PutBack)
+                {
+                    <span class="tag review">Check this device</span>
+                }
+                else if (e.Blocked)
+                {
+                    <span class="tag blocked">Blocked tool</span>
+                }
+                <p>@e.Details</p>
+            </div>
+            <p class="end">@(e.User.Length > 0 ? $"{e.User} on {e.Device}" : e.Device)<br />@When(e.Time)</p>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public List<StoredEvent> Events { get; set; } = [];
+}

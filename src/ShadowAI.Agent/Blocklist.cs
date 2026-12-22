@@ -4,6 +4,9 @@ using Microsoft.Win32;
 
 namespace ShadowAI.Agent;
 
+/// <summary>Problem is what stopped part of the policy. Restored names blocks that someone had changed.</summary>
+public record Applied(string? Problem, List<string> Restored);
+
 /// <summary>Blocks sites with the policies built into Edge, Chrome and Firefox.</summary>
 public static class Blocklist
 {
@@ -41,20 +44,26 @@ public static class Blocklist
     }
 
     /// <summary>
-    /// Applies the list for everyone, or one list per user when perUser is set. Returns what got in the way, if anything.
+    /// Applies the list for everyone, or one list per user when perUser is set. Safe to run again and again: it
+    /// changes only what is not as it should be.
     /// </summary>
-    public static string? Apply(List<string> everyone, Dictionary<string, List<string>>? perUser, StateFile file)
+    public static Applied Apply(List<string> everyone, Dictionary<string, List<string>>? perUser, StateFile file)
     {
+        var restored = new List<string>();
+        var state = file.Load();
         if (OperatingSystem.IsLinux())
         {
-            WriteLinux(everyone, LinuxFolders);
-            var firefox = FirefoxPolicy.WriteLinux(everyone, FirefoxPolicy.LinuxPath, file.Load(), file);
-            return firefox ?? (perUser is null ? null : LinuxProblem);
+            var before = state.Added.GetValueOrDefault("chrome") ?? [];
+            if (WriteLinux(everyone, LinuxFolders) && before.Count > 0 && before.SequenceEqual(everyone)) restored.Add("Chrome and Edge policy");
+            state.Added["chrome"] = everyone;
+            var firefox = FirefoxPolicy.WriteLinux(everyone, FirefoxPolicy.LinuxPath, state, file, restored);
+            if (Hosts.Apply(everyone, Hosts.FilePath, state, file)) restored.Add("Hosts file");
+            file.Save(state);
+            return new(firefox ?? (perUser is null ? null : LinuxProblem), restored);
         }
-        if (!OperatingSystem.IsWindows()) return null;
+        if (!OperatingSystem.IsWindows()) return new(null, restored);
 
         string? problem = null;
-        var state = file.Load();
         foreach (var path in Keys)
         {
             // A list for the device makes the browser ignore the lists for users, so only one kind can be in place.
@@ -71,12 +80,19 @@ public static class Blocklist
                 if (hive is null) continue;
                 var list = split ? perUser!.GetValueOrDefault(account.Name) ?? everyone : [];
                 var userPath = $@"{account.Sid}\{path}";
-                Write(Registry.Users, userPath, userPath, list, state, file);
+                if (Write(Registry.Users, userPath, userPath, list, state, file)) restored.Add($"{Product(path)} policy for {account.Name}");
             }
-            Write(Registry.LocalMachine, path, path, split ? [] : everyone, state, file);
+            if (Write(Registry.LocalMachine, path, path, split ? [] : everyone, state, file)) restored.Add($"{Product(path)} policy");
         }
-        return problem;
+
+        // The hosts file is shared by everyone on the device, so it takes only what is blocked for all of them.
+        var shared = perUser is null || problem is not null ? everyone
+            : perUser.Values.Aggregate((IEnumerable<string>)everyone.Union(perUser.Values.SelectMany(l => l)), (all, list) => all.Intersect(list)).Order().ToList();
+        if (Hosts.Apply(shared, Hosts.FilePath, state, file)) restored.Add("Hosts file");
+        return new(problem, restored);
     }
+
+    private static string Product(string path) => path.Contains("Edge") ? "Edge" : path.Contains("Chrome") ? "Chrome" : "Firefox";
 
     /// <summary>For uninstall: lifts blocks from users who are signed out, by loading their registry for a moment.</summary>
     public static void ClearSignedOut(StateFile file)
@@ -122,39 +138,46 @@ public static class Blocklist
 
     /// <summary>
     /// Linux browsers read JSON files from a folder. The agent owns one file in each and touches no other.
+    /// Returns true when it had to change a file.
     /// </summary>
-    public static void WriteLinux(List<string> domains, IEnumerable<string> folders)
+    public static bool WriteLinux(List<string> domains, IEnumerable<string> folders)
     {
+        var changed = false;
         foreach (var folder in folders)
         {
             var path = Path.Combine(folder, "shadowai.json");
             if (domains.Count == 0)
             {
-                if (File.Exists(path)) File.Delete(path);
+                if (!File.Exists(path)) continue;
+                File.Delete(path);
+                changed = true;
                 continue;
             }
             var json = JsonSerializer.Serialize(new Dictionary<string, List<string>> { ["URLBlocklist"] = domains });
             if (File.Exists(path) && File.ReadAllText(path) == json) continue;
+            changed = true;
             Directory.CreateDirectory(folder);
             File.WriteAllText(path, json);
             // The browser runs as the user, so it must be able to read this.
             if (!OperatingSystem.IsWindows())
                 File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
         }
+        return changed;
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Write(RegistryKey root, string path, string owner, List<string> domains, State state, StateFile file)
+    private static bool Write(RegistryKey root, string path, string owner, List<string> domains, State state, StateFile file)
     {
         var firefox = path.EndsWith(FirefoxKey);
         if (firefox) domains = [.. domains.Select(FirefoxPolicy.Pattern)];
         var before = state.Added.GetValueOrDefault(owner) ?? [];
-        if (domains.Count == 0 && before.Count == 0) return;
+        if (domains.Count == 0 && before.Count == 0) return false;
 
-        bool empty;
+        bool empty, restored;
         using (var key = root.CreateSubKey(path))
         {
             var current = key.GetValueNames().ToDictionary(n => n, n => key.GetValue(n)?.ToString() ?? "");
+            restored = before.Any(d => !current.Values.Contains(d, StringComparer.OrdinalIgnoreCase));
             var (entries, added) = Merge(current, before, domains);
 
             // Note what is ours before touching the registry. A crash halfway must not leave a block nobody can lift.
@@ -177,5 +200,6 @@ public static class Blocklist
             if (empty) root.DeleteSubKey(parent, throwOnMissingSubKey: false);
         }
         file.Save(state);
+        return restored;
     }
 }

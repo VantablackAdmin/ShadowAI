@@ -1,107 +1,58 @@
-@page "/"
+@page "/tools"
 @attribute [Authorize]
 @inject ToolStore Store
+@inject DeviceStore Devices
 
-<PageTitle>AI tools</PageTitle>
-<div class="page-head">
+<PageTitle>Tools</PageTitle>
+<div class="head">
     <div>
-        <h1>AI tools</h1>
-        <p class="sub">Mark a tool Blocked and its sites stop opening in Edge, Chrome and Firefox for everyone, within a minute or two. Firefox needs a restart to pick up a change. Approved and Needs review stay open. Set exceptions for one person under Users.</p>
+        <h1>Tools</h1>
+        <p class="lead">A block reaches every online device within a minute or two. For one person only, set it under <a href="/users">Users</a>.</p>
     </div>
     <a class="button" href="/tools/new">Add a tool</a>
 </div>
 
-<nav class="stats" aria-label="Filter by status">
-    <a href="/" aria-current="@(_filter is null ? "page" : null)"><strong>@_all.Count</strong>All tools</a>
-    @foreach (var status in Enum.GetValues<ToolStatus>())
+<div class="board">
+    @foreach (var (status, meaning) in Lanes)
     {
-        <a href="/?status=@status" aria-current="@(_filter == status ? "page" : null)">
-            <strong>@_all.Count(t => t.Status == status)</strong>@status.Label()
-        </a>
-    }
-</nav>
-
-@if (_all.Count > 0)
-{
-    <div class="overview">
-        <section class="card">
-            <h2>Tools with a decision</h2>
-            <div class="ring-row">
-                <div class="ring" aria-hidden="true">
-                    <div class="ring-fill" style="@Ring()"></div>
-                    <strong>@(Count(ToolStatus.Approved, ToolStatus.Blocked) * 100 / _all.Count)%</strong>
-                </div>
-                <ul class="legend">
-                    @foreach (var status in Enum.GetValues<ToolStatus>())
+        var tools = _tools.Where(t => t.Status == status).ToList();
+        <section class="lane @status.ToString().ToLowerInvariant()">
+            <h2>@status.Label() <span>@tools.Count</span></h2>
+            <p>@meaning</p>
+            @foreach (var tool in tools)
+            {
+                <article>
+                    <a class="name" href="/tools/@tool.Id">@tool.Name</a>
+                    <p class="sites">@(tool.Domains.Count > 0 ? string.Join(", ", tool.Domains) : "No websites listed")</p>
+                    @if (_use.TryGetValue(tool.Name, out var use))
                     {
-                        <li class="@status.ToString().ToLowerInvariant()">@status.Label(): @Count(status)</li>
+                        <p>@use.Text</p>
                     }
-                </ul>
-            </div>
+                    <StatusButtons Tool="tool" />
+                </article>
+            }
+            @if (tools.Count == 0)
+            {
+                <p class="blank">None</p>
+            }
         </section>
-        <section class="card">
-            <h2>Tools by category</h2>
-            <ul class="bars">
-                @foreach (var group in _all.GroupBy(t => t.Category).OrderByDescending(g => g.Count()))
-                {
-                    <li>
-                        <span>@group.Key</span>
-                        <span class="track"><span style="width:@(group.Count() * 100 / _all.Count)%"></span></span>
-                        <b>@group.Count()</b>
-                    </li>
-                }
-            </ul>
-        </section>
-    </div>
-}
-
-@if (_shown.Count == 0)
-{
-    <div class="tools empty">@(_all.Count == 0 ? "The list is empty. Add a tool to start." : "No tools have this status.")</div>
-}
-else
-{
-    <ul class="tools">
-        @foreach (var tool in _shown)
-        {
-            <li>
-                <a href="/tools/@tool.Id">
-                    <span><strong>@tool.Name</strong><small>@tool.Category</small></span>
-                    <span class="chips">
-                        @foreach (var domain in tool.Domains)
-                        {
-                            <span class="chip">@domain</span>
-                        }
-                    </span>
-                    <span class="badge @tool.Status.ToString().ToLowerInvariant()">@tool.Status.Label()</span>
-                </a>
-            </li>
-        }
-    </ul>
-}
+    }
+</div>
 
 @code {
-    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+    private static readonly (ToolStatus, string)[] Lanes =
+    [
+        (ToolStatus.Review, "Open to everyone until you decide."),
+        (ToolStatus.Approved, "Open. Use is still listed under Activity."),
+        (ToolStatus.Blocked, "Websites do not open."),
+    ];
 
-    private List<AiTool> _all = [];
-    private List<AiTool> _shown = [];
-    private ToolStatus? _filter;
+    private List<AiTool> _tools = [];
+    private Dictionary<string, (string Text, int People)> _use = [];
 
-    protected override void OnParametersSet()
+    protected override void OnInitialized()
     {
-        _all = Store.All();
-        _filter = Enum.TryParse<ToolStatus>(Status, out var status) && Enum.IsDefined(status) ? status : null;
-        _shown = _filter is null ? _all : _all.Where(t => t.Status == _filter).ToList();
-    }
-
-    private int Count(params ToolStatus[] statuses) => _all.Count(t => statuses.Contains(t.Status));
-
-    // Green, then red, then amber around the circle, each sized by its share.
-    private string Ring()
-    {
-        var approved = Count(ToolStatus.Approved) * 100.0 / _all.Count;
-        var blocked = Count(ToolStatus.Approved, ToolStatus.Blocked) * 100.0 / _all.Count;
-        // Invariant, because CSS does not read a decimal comma.
-        return FormattableString.Invariant($"background: conic-gradient(var(--green) 0 {approved}%, var(--red) 0 {blocked}%, var(--amber) 0)");
+        _tools = Store.All();
+        _use = ByTool(Devices.RecentEvents(int.MaxValue));
     }
 }

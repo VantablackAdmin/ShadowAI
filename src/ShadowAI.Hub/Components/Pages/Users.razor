@@ -5,36 +5,33 @@
 @inject ToolStore Tools
 
 <PageTitle>Users</PageTitle>
-<div class="page-head">
-    <div>
-        <h1>Users</h1>
-        <p class="sub">Everyone gets the status set under Tools. Open a person to block or allow a tool just for them.</p>
-    </div>
-</div>
+<h1>Users</h1>
+<p class="lead">Everyone follows the board under <a href="/tools">Tools</a>. Open a person to block or allow a tool just for them.</p>
 
 @if (_users.Count == 0)
 {
-    <div class="tools empty">No users yet. People show up here once a device with an agent checks in.</div>
+    <p class="blank">No users yet. People show up here once a device with an agent checks in.</p>
 }
 else
 {
-    <ul class="tools">
+    <ul class="list panel">
         @foreach (var user in _users)
         {
             <li>
-                <a href="/users/rules?name=@Uri.EscapeDataString(user.Name)">
-                    <span><strong>@user.Name</strong><small>@Where(user)</small></span>
-                    <span class="chips">
-                        @foreach (var (id, blocked) in user.Rules)
-                        {
-                            if (_tools.TryGetValue(id, out var tool))
-                            {
-                                <span class="chip">@tool: @(blocked ? "blocked" : "allowed")</span>
-                            }
-                        }
-                    </span>
-                    <span class="sub">@(user.Rules.Count == 0 ? "Same as everyone" : "Own rules")</span>
-                </a>
+                <div class="grow">
+                    <a class="name" href="/users/rules?name=@Uri.EscapeDataString(user.Name)">@user.Name</a>
+                    <p>@Where(user)</p>
+                </div>
+                <div class="end">
+                    @foreach (var (id, blocked) in user.Rules.Where(r => _tools.ContainsKey(r.Key)))
+                    {
+                        <span class="tag @(blocked ? "blocked" : "approved")">@_tools[id] @(blocked ? "blocked" : "allowed")</span>
+                    }
+                    @if (user.Rules.Count == 0)
+                    {
+                        <span>Same as everyone</span>
+                    }
+                </div>
             </li>
         }
     </ul>

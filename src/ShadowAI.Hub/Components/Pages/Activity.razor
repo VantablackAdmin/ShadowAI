@@ -3,41 +3,63 @@
 @inject DeviceStore Store
 
 <PageTitle>Activity</PageTitle>
-<div class="page-head">
-    <div>
-        <h1>Activity</h1>
-        <p class="sub">AI sites visited and AI apps found running, newest first. The same thing is listed once an hour per person. Private windows are not seen.</p>
-    </div>
-</div>
+<h1>Activity</h1>
+<p class="lead">AI sites visited and AI apps found running. The same thing is listed once an hour per person. Private windows are not seen.</p>
 
-@if (_events.Count == 0)
+@if (_all.Count == 0)
 {
-    <div class="tools empty">Nothing reported yet. Visits to the sites on your tool list show up within a minute or two.</div>
+    <p class="blank">Nothing reported yet. Visits to the sites on your tool list show up within a minute or two.</p>
 }
 else
 {
-    <ul class="tools rows">
-        @foreach (var e in _events)
-        {
-            <li>
-                <span><strong>@e.Tool</strong><small>@e.Details</small></span>
-                @if (e.Blocked)
+    <form method="get" class="filters">
+        <label>Tool
+            <select name="tool">
+                <option value="">All tools</option>
+                @foreach (var name in _all.Select(e => e.Tool).Distinct().Order())
                 {
-                    <span class="badge blocked">Blocked tool</span>
+                    <option selected="@(name == Tool)">@name</option>
                 }
-                <small>@(e.User.Length > 0 ? e.User : "Unknown user") on @e.Device, @e.Time.ToLocalTime().ToString("g")</small>
-            </li>
-        }
-    </ul>
-    @if (_events.Count == Shown)
+            </select>
+        </label>
+        <label>Person
+            <select name="person">
+                <option value="">Everyone</option>
+                @foreach (var name in _all.Select(e => e.User).Where(u => u.Length > 0).Distinct().Order())
+                {
+                    <option selected="@(name == Person)">@name</option>
+                }
+            </select>
+        </label>
+        <button type="submit" class="secondary">Show</button>
+    </form>
+
+    if (_shown.Count == 0)
     {
-        <p class="sub">Showing the latest @Shown.</p>
+        <p class="blank">Nothing matches. <a href="/activity">Show everything</a></p>
+    }
+    else
+    {
+        <div class="panel"><EventList Events="_shown" /></div>
+        @if (_shown.Count == Limit)
+        {
+            <p>Showing the latest @Limit.</p>
+        }
     }
 }
 
 @code {
-    private const int Shown = 100;
-    private List<StoredEvent> _events = [];
+    private const int Limit = 100;
+    [SupplyParameterFromQuery] public string? Tool { get; set; }
+    [SupplyParameterFromQuery] public string? Person { get; set; }
 
-    protected override void OnInitialized() => _events = Store.RecentEvents(Shown);
+    private List<StoredEvent> _all = [];
+    private List<StoredEvent> _shown = [];
+
+    protected override void OnParametersSet()
+    {
+        _all = Store.RecentEvents(int.MaxValue);
+        _shown = _all.Where(e => (string.IsNullOrEmpty(Tool) || e.Tool == Tool) && (string.IsNullOrEmpty(Person) || e.User == Person))
+            .Take(Limit).ToList();
+    }
 }

@@ -13,7 +13,7 @@ Open http://localhost:5100 and set the admin password (12 characters or more).
 
 ## What works now
 
-- AI tool list with Review, Approved and Blocked
+- Overview of what needs a decision, and a board to move tools between Needs review, Approved and Blocked
 - Windows and Linux agents: block Blocked tools' domains in Edge, Chrome and Firefox (and Chromium on Linux), report watched apps that are running
 - Devices page: download the agent, see which devices are online, remove a device
 - Activity page: visits to listed AI sites and AI apps found running, with the user and the device
@@ -86,8 +86,29 @@ The agent writes `shadowai.json` into each browser's managed policy folder. If a
 also sets `URLBlocklist`, the browser uses only one of the two lists. For Firefox it adds to
 `/etc/firefox/policies/policies.json` and keeps what is already there. That file hides any `policies.json` in
 Firefox's own install folder. Snap or Flatpak browsers may not read these folders.
-**Restart Firefox after a change**, since it reads its policy only when it starts. If the device cannot resolve the hub's computer
+Firefox reads its policy only when it starts, so until a restart only the hosts file applies there. If the device cannot resolve the hub's computer
 name, set `AgentHost` to the hub's IP address and download again.
+
+## How blocking works
+
+Two layers, both set by the agent and checked every minute:
+
+1. **Browser policy** in Edge, Chrome and Firefox. Covers a site and all its subdomains.
+2. **The hosts file.** Covers every other browser and app, without a restart. It has no wildcards, so it blocks
+   only the exact sites on the list and their `www` names. Add subdomains such as `api.example.com` to the tool.
+
+Both need root or administrator rights to change. If someone changes them anyway, the agent puts them back
+within a minute, also while the hub is off, and lists it under Activity as "Block put back".
+
+What still gets around it:
+
+- **Someone with sudo or administrator rights** can stop or uninstall the agent. The device then shows as Offline.
+  Do not give staff those rights on devices you want to enforce.
+- **A VPN or proxy** in a browser the policy does not cover.
+- **Another device**, such as a phone. Block the same sites on the firewall for that.
+
+With user rules on a Windows device, the hosts file holds only what is blocked for everyone there.
+Some antivirus programs warn when the hosts file changes.
 
 ## Website visits
 

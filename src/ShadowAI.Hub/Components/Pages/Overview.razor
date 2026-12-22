@@ -1,0 +1,110 @@
+@page "/"
+@attribute [Authorize]
+@inject ToolStore Tools
+@inject DeviceStore Devices
+
+<PageTitle>Overview</PageTitle>
+<h1>@Headline</h1>
+
+@if (_putBack.Count > 0)
+{
+    <p class="notice" role="status">
+        Someone changed a block on @string.Join(", ", _putBack) in the last day. The agent put it back.
+        <a href="/activity?tool=@Uri.EscapeDataString(ShadowAI.Shared.AgentEvents.PutBack)">See what changed</a>
+    </p>
+}
+
+<div class="split">
+    <section>
+        @if (_waiting.Count == 0)
+        {
+            <p class="blank">Nothing is waiting. New tools you add land here until you approve or block them. <a href="/tools">Open the board</a></p>
+        }
+        else
+        {
+            <p class="lead">Until you decide, these stay open to everyone.</p>
+            <ul class="list panel">
+                @foreach (var tool in _waiting.Take(Shown))
+                {
+                    <li>
+                        <div class="grow">
+                            <a class="name" href="/tools/@tool.Id">@tool.Name</a>
+                            <p>@(_use.TryGetValue(tool.Name, out var use) ? use.Text : "Not seen in the last 30 days")</p>
+                        </div>
+                        <StatusButtons Tool="tool" Back="overview" />
+                    </li>
+                }
+            </ul>
+            @if (_waiting.Count > Shown)
+            {
+                <p><a href="/tools">See all @_waiting.Count on the board</a></p>
+            }
+        }
+    </section>
+
+    <section>
+        <h2>Devices</h2>
+        @if (_devices.Count == 0)
+        {
+            <p class="blank">No devices report yet, so nothing is seen or blocked. <a href="/devices">Add a device</a></p>
+        }
+        else
+        {
+            <ul class="list panel">
+                @foreach (var device in _devices)
+                {
+                    <li>
+                        <div class="grow">
+                            <strong>@device.Name</strong>
+                            @if (!device.Online)
+                            {
+                                <p>Last check-in @When(device.LastSeen)</p>
+                            }
+                            else if (device.Problem is not null)
+                            {
+                                <p>Part of the policy does not apply. <a href="/devices">See why</a></p>
+                            }
+                        </div>
+                        <span class="state @(device.Online ? "on" : "off")">@(device.Online ? "Online" : "Offline")</span>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+</div>
+
+@if (_recent.Count > 0)
+{
+    <h2>Latest activity</h2>
+    <div class="panel"><EventList Events="_recent" /></div>
+    <p><a href="/activity">See all activity</a></p>
+}
+
+@code {
+    private const int Shown = 9;
+    private List<AiTool> _waiting = [];
+    private List<Device> _devices = [];
+    private List<StoredEvent> _recent = [];
+    private List<string> _putBack = [];
+    private Dictionary<string, (string Text, int People)> _use = [];
+
+    private string Headline => _waiting.Count switch
+    {
+        0 => "Every tool has a decision",
+        1 => "1 tool needs a decision",
+        var n => $"{n} tools need a decision",
+    };
+
+    protected override void OnInitialized()
+    {
+        var events = Devices.RecentEvents(int.MaxValue);
+        _use = ByTool(events);
+        // The ones people already use come first.
+        _waiting = Tools.All().Where(t => t.Status == ToolStatus.Review)
+            .OrderByDescending(t => _use.TryGetValue(t.Name, out var u) ? u.People + 1 : 0).ToList();
+        _devices = Devices.All();
+        _recent = events.Take(6).ToList();
+        _putBack = events.Where(e => e.Tool == ShadowAI.Shared.AgentEvents.PutBack && e.Time > DateTimeOffset.UtcNow.AddDays(-1))
+            .Select(e => e.Device).Distinct().ToList();
+    }
+}

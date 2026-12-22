@@ -100,7 +100,8 @@ Check("Linux policy removed", !File.Exists(written));
 
 var firefoxPath = Path.Combine(folder, "firefox", "policies.json");
 var stateFile = new StateFile(Path.Combine(folder, "agent"));
-string? Firefox(params string[] domains) => FirefoxPolicy.WriteLinux([.. domains], firefoxPath, stateFile.Load(), stateFile);
+var putBack = new List<string>();
+string? Firefox(params string[] domains) => FirefoxPolicy.WriteLinux([.. domains], firefoxPath, stateFile.Load(), stateFile, putBack);
 Firefox("a.example");
 Check("Firefox policy written", File.ReadAllText(firefoxPath).Contains("*://*.a.example/*"));
 Firefox();
@@ -109,13 +110,31 @@ const string theirs = """{"policies":{"DisableTelemetry":true,"WebsiteFilter":{"
 File.WriteAllText(firefoxPath, theirs);
 Firefox("a.example");
 Firefox("b.example");
+Check("a normal change is not reported as tampering", putBack.Count == 0);
 var mixed = File.ReadAllText(firefoxPath);
 Check("Firefox keeps other settings and swaps its own", mixed.Contains("DisableTelemetry") && mixed.Contains("theirs.example") && mixed.Contains("b.example") && !mixed.Contains("a.example"));
 Firefox();
 Check("Firefox lifting leaves the rest as it was", System.Text.Json.Nodes.JsonNode.DeepEquals(
     System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(firefoxPath)), System.Text.Json.Nodes.JsonNode.Parse(theirs)));
+Firefox("a.example");
+File.WriteAllText(firefoxPath, theirs);
+Firefox("a.example");
+Check("Firefox entries someone removed are put back", putBack is ["Firefox policy"] && File.ReadAllText(firefoxPath).Contains("a.example"));
 File.WriteAllText(firefoxPath, "{ broken");
 Check("Firefox leaves a broken file alone and says so", Firefox("a.example") is not null && File.ReadAllText(firefoxPath) == "{ broken");
+
+var hostsPath = Path.Combine(folder, "hosts");
+const string original = "127.0.0.1 localhost\n1.2.3.4 a.example\n";
+File.WriteAllText(hostsPath, original);
+bool HostsApply(params string[] domains) => Hosts.Apply([.. domains], hostsPath, stateFile.Load(), stateFile);
+Check("hosts block goes first and is not tampering", !HostsApply("a.example") && File.ReadAllText(hostsPath).StartsWith("0.0.0.0 a.example www.a.example #"));
+Check("hosts left alone when right", !HostsApply("a.example"));
+File.WriteAllText(hostsPath, "9.9.9.9 a.example\n" + File.ReadAllText(hostsPath));
+Check("a line placed above ours is noticed and loses", HostsApply("a.example") && File.ReadAllText(hostsPath).StartsWith("0.0.0.0 a.example"));
+File.WriteAllText(hostsPath, original);
+Check("hosts lines someone removed are put back", HostsApply("a.example"));
+Check("hosts goes back to how it was", !HostsApply() && File.ReadAllText(hostsPath) == original);
+Check("hosts keeps Windows line ends", Hosts.Merge(Hosts.Merge("a b\r\nc d\r\n", ["x.example"]), []) == "a b\r\nc d\r\n");
 
 Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "All passed." : $"{failed} failed.");

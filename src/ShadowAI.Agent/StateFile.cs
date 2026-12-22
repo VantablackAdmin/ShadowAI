@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ShadowAI.Shared;
 
 namespace ShadowAI.Agent;
 
@@ -12,6 +13,10 @@ public class State
     public string DeviceKey { get; set; } = "";
     /// <summary>Browser blocklist entries this agent added, so it only ever removes its own.</summary>
     public Dictionary<string, List<string>> Added { get; set; } = [];
+    /// <summary>Domains this agent blocks in the hosts file.</summary>
+    public List<string> Hosts { get; set; } = [];
+    /// <summary>Kept so the blocks are still guarded while the hub cannot be reached.</summary>
+    public Policy? LastPolicy { get; set; }
     /// <summary>When this device joined. Browser history from before that is never read.</summary>
     public DateTimeOffset Joined { get; set; } = DateTimeOffset.UtcNow;
     /// <summary>The newest visit already read from each browser history file.</summary>

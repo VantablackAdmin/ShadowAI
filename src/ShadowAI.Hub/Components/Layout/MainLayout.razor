@@ -1,23 +1,33 @@
 @inherits LayoutComponentBase
 @inject NavigationManager Nav
 
-<header class="topbar">
-    <a class="brand" href="/">ShadowAI Hub</a>
-    <AuthorizeView>
-        <nav aria-label="Main">
-            <a href="/" aria-current="@(Section is "" or "tools" ? "page" : null)">Tools</a>
-            <a href="/devices" aria-current="@(Section == "devices" ? "page" : null)">Devices</a>
-            <a href="/users" aria-current="@(Section == "users" ? "page" : null)">Users</a>
-            <a href="/activity" aria-current="@(Section == "activity" ? "page" : null)">Activity</a>
-        </nav>
-        <form method="post" action="/logout">
-            <AntiforgeryToken />
-            <button type="submit" class="secondary">Sign out</button>
-        </form>
-    </AuthorizeView>
-</header>
-<main>@Body</main>
+<AuthorizeView>
+    <Authorized>
+        <div class="shell">
+            <header class="side">
+                <a class="brand" href="/">ShadowAI</a>
+                <nav aria-label="Main">
+                    @foreach (var (path, name) in Pages)
+                    {
+                        <a href="/@path" aria-current="@(Section == path ? "page" : null)">@name</a>
+                    }
+                </nav>
+                <form method="post" action="/logout">
+                    <AntiforgeryToken />
+                    <button type="submit" class="quiet">Sign out</button>
+                </form>
+            </header>
+            <main>@Body</main>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <main class="door">@Body</main>
+    </NotAuthorized>
+</AuthorizeView>
 
 @code {
+    private static readonly (string Path, string Name)[] Pages =
+        [("", "Overview"), ("tools", "Tools"), ("devices", "Devices"), ("users", "Users"), ("activity", "Activity")];
+
     private string Section => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '/')[0];
 }

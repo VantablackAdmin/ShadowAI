@@ -61,6 +61,17 @@ public class ToolStore(string directory)
         }
     }
 
+    public void SetStatus(long id, ToolStatus status)
+    {
+        lock (_gate)
+        {
+            var tools = _file.Read() ?? [];
+            if (tools.FirstOrDefault(t => t.Id == id) is not { } tool) return;
+            tool.Status = status;
+            _file.Write(tools);
+        }
+    }
+
     public void Delete(long id)
     {
         lock (_gate)

@@ -3,7 +3,8 @@
 @inject NavigationManager Nav
 
 <PageTitle>Sign in</PageTitle>
-<div class="panel narrow">
+<p class="brand">ShadowAI</p>
+<div class="panel pad">
 <h1>@(_needsSetup ? "Set the admin password" : "Sign in")</h1>
 
 @if (_needsSetup && !IsLocal)

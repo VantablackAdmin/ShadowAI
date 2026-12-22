@@ -95,6 +95,14 @@ app.UseAntiforgery();
 
 app.MapRazorComponents<App>();
 app.MapAgentApi();
+app.MapPost("/tools/status", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, ToolStore tools) =>
+{
+    if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
+    var form = await ctx.Request.ReadFormAsync();
+    if (long.TryParse(form["id"], out var id) && Enum.TryParse<ShadowAI.Hub.Models.ToolStatus>(form["status"], out var status) && Enum.IsDefined(status))
+        tools.SetStatus(id, status);
+    return Results.Redirect(form["back"] == "overview" ? "/" : "/tools");
+}).RequireAuthorization();
 app.MapPost("/logout", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();

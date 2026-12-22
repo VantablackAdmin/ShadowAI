@@ -1,0 +1,14 @@
+<form method="post" action="/tools/status" class="moves">
+    <AntiforgeryToken />
+    <input type="hidden" name="id" value="@Tool.Id" />
+    <input type="hidden" name="back" value="@Back" />
+    @foreach (var status in new[] { ToolStatus.Approved, ToolStatus.Blocked, ToolStatus.Review }.Where(s => s != Tool.Status))
+    {
+        <button type="submit" name="status" value="@status" class="move @status.ToString().ToLowerInvariant()" aria-label="@($"{status.Verb()} {Tool.Name}")">@status.Verb()</button>
+    }
+</form>
+
+@code {
+    [Parameter, EditorRequired] public AiTool Tool { get; set; } = default!;
+    [Parameter] public string Back { get; set; } = "";
+}
