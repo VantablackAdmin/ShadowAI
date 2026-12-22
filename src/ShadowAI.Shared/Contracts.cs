@@ -6,10 +6,16 @@ public record EnrollRequest(string Token, string MachineId, string Name);
 
 public record EnrollResponse(string DeviceId, string DeviceKey);
 
-/// <summary>Domains to block in the browser, and process names to watch for.</summary>
-public record Policy(List<string> BlockedDomains, List<WatchedTool> Watched);
+/// <summary>Sent every cycle: who has an account on the device, and anything that stopped the policy from applying.</summary>
+public record CheckIn(List<string> Users, string? Problem);
 
-public record WatchedTool(string Name, bool Blocked, List<string> Processes);
+/// <summary>
+/// BlockedDomains is the list for everyone. UserBlocks holds each user's full list, and is null
+/// when nobody on the device has a rule of their own.
+/// </summary>
+public record Policy(List<string> BlockedDomains, List<WatchedTool> Watched, Dictionary<string, List<string>>? UserBlocks = null);
+
+public record WatchedTool(string Name, List<string> Processes, List<string> Domains);
 
 public record AgentEvent(DateTimeOffset Time, string Tool, string User, string Details);
 

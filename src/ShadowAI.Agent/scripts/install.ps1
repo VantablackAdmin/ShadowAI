@@ -10,7 +10,7 @@ if (Get-Service $name -ErrorAction SilentlyContinue) { Stop-Service $name -Force
 New-Item -ItemType Directory -Force $app, $data | Out-Null
 # Only Windows itself and administrators may read the settings and the device key.
 icacls $data /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
-Copy-Item (Join-Path $PSScriptRoot 'ShadowAI.Agent.exe'), (Join-Path $PSScriptRoot 'uninstall.ps1') $app -Force
+Copy-Item (Join-Path $PSScriptRoot 'ShadowAI.Agent.exe'), (Join-Path $PSScriptRoot 'uninstall.ps1'), (Join-Path $PSScriptRoot 'e_sqlite3.dll') $app -Force
 Copy-Item (Join-Path $PSScriptRoot 'agent.json') $data -Force
 # A new package means enroll again, which keeps this machine's slot.
 Remove-Item (Join-Path $data 'state.json.tmp') -ErrorAction SilentlyContinue

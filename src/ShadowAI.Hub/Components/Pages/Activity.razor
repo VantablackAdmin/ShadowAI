@@ -6,13 +6,13 @@
 <div class="page-head">
     <div>
         <h1>Activity</h1>
-        <p class="sub">AI apps found running on your devices, newest first. Website visits are not recorded yet.</p>
+        <p class="sub">AI sites visited and AI apps found running, newest first. The same thing is listed once an hour per person. Private windows and Firefox are not seen.</p>
     </div>
 </div>
 
 @if (_events.Count == 0)
 {
-    <div class="tools empty">Nothing reported yet. An app shows up here when its process name is on a tool in your list.</div>
+    <div class="tools empty">Nothing reported yet. Visits to the sites on your tool list show up within a minute or two.</div>
 }
 else
 {
@@ -21,6 +21,10 @@ else
         {
             <li>
                 <span><strong>@e.Tool</strong><small>@e.Details</small></span>
+                @if (e.Blocked)
+                {
+                    <span class="badge blocked">Blocked tool</span>
+                }
                 <small>@(e.User.Length > 0 ? e.User : "Unknown user") on @e.Device, @e.Time.ToLocalTime().ToString("g")</small>
             </li>
         }

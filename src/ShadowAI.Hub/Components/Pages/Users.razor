@@ -1,0 +1,60 @@
+@page "/users"
+@attribute [Authorize]
+@inject UserStore Store
+@inject DeviceStore Devices
+@inject ToolStore Tools
+
+<PageTitle>Users</PageTitle>
+<div class="page-head">
+    <div>
+        <h1>Users</h1>
+        <p class="sub">Everyone gets the status set under Tools. Open a person to block or allow a tool just for them.</p>
+    </div>
+</div>
+
+@if (_users.Count == 0)
+{
+    <div class="tools empty">No users yet. People show up here once a device with an agent checks in.</div>
+}
+else
+{
+    <ul class="tools">
+        @foreach (var user in _users)
+        {
+            <li>
+                <a href="/users/rules?name=@Uri.EscapeDataString(user.Name)">
+                    <span><strong>@user.Name</strong><small>@Where(user)</small></span>
+                    <span class="chips">
+                        @foreach (var (id, blocked) in user.Rules)
+                        {
+                            if (_tools.TryGetValue(id, out var tool))
+                            {
+                                <span class="chip">@tool: @(blocked ? "blocked" : "allowed")</span>
+                            }
+                        }
+                    </span>
+                    <span class="sub">@(user.Rules.Count == 0 ? "Same as everyone" : "Own rules")</span>
+                </a>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<HubUser> _users = [];
+    private Dictionary<long, string> _tools = [];
+    private Dictionary<string, string> _devices = [];
+
+    protected override void OnInitialized()
+    {
+        _users = Store.All();
+        _tools = Tools.All().ToDictionary(t => t.Id, t => t.Name);
+        _devices = Devices.All().ToDictionary(d => d.Id, d => d.Name);
+    }
+
+    private string Where(HubUser user)
+    {
+        var names = user.DeviceIds.Where(_devices.ContainsKey).Select(id => _devices[id]).ToList();
+        return names.Count == 0 ? "On no connected device" : string.Join(", ", names);
+    }
+}

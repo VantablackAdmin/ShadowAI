@@ -1,0 +1,62 @@
+@page "/users/rules"
+@attribute [Authorize]
+@inject UserStore Store
+@inject ToolStore Tools
+@inject NavigationManager Nav
+
+<PageTitle>@(_user?.Name ?? "User")</PageTitle>
+<div class="panel">
+@if (_user is null)
+{
+    <h1>User not found</h1>
+    <p><a href="/users">Back to users</a></p>
+}
+else
+{
+    <h1>@_user.Name</h1>
+    <p class="help">Applies in Edge and Chrome on Windows, a minute or two after this person is signed in. On Linux everyone on the device gets the company setting.</p>
+    <form method="post" @formname="rules" @onsubmit="Save">
+        <AntiforgeryToken />
+        @foreach (var tool in _tools)
+        {
+            <label class="rule"><span>@tool.Name</span>
+                <select name="Choice[@tool.Id]">
+                    <option value="">Same as everyone (@(tool.Status == ToolStatus.Blocked ? "blocked" : "open"))</option>
+                    <option value="block" selected="@(Rule(tool) == true)">Block</option>
+                    <option value="allow" selected="@(Rule(tool) == false)">Allow</option>
+                </select>
+            </label>
+        }
+        <div class="actions">
+            <button type="submit">Save</button>
+            <a class="button secondary" href="/users">Cancel</a>
+        </div>
+    </form>
+}
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Name { get; set; }
+    [SupplyParameterFromForm(FormName = "rules")] public Dictionary<string, string>? Choice { get; set; }
+
+    private HubUser? _user;
+    private List<AiTool> _tools = [];
+
+    protected override void OnParametersSet()
+    {
+        _user = Store.Find(Name);
+        _tools = Tools.All();
+    }
+
+    private bool? Rule(AiTool tool) => _user!.Rules.TryGetValue(tool.Id, out var blocked) ? blocked : null;
+
+    private void Save()
+    {
+        var rules = new Dictionary<long, bool>();
+        foreach (var tool in _tools)
+            if (Choice?.GetValueOrDefault(tool.Id.ToString()) is "block" or "allow")
+                rules[tool.Id] = Choice[tool.Id.ToString()] == "block";
+        Store.SetRules(_user!.Name, rules);
+        Nav.NavigateTo("/users");
+    }
+}

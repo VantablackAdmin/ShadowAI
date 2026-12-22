@@ -16,11 +16,12 @@ Open http://localhost:5100 and set the admin password (12 characters or more).
 - AI tool list with Review, Approved and Blocked
 - Windows and Linux agents: block Blocked tools' domains in Edge and Chrome (and Chromium on Linux), report watched apps that are running
 - Devices page: download the agent, see which devices are online, remove a device
-- Activity page: AI apps found running, with the user and the device
+- Activity page: visits to listed AI sites and AI apps found running, with the user and the device
+- Users page: block or allow a tool for one person (Windows)
 - 5 device limit
 - Admin sign in
 
-Not covered yet: recording website visits, stopping apps (they are reported only), Firefox and other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses, agent updates.
+Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), Firefox and other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses, agent updates.
 
 ## Connect agents
 
@@ -54,7 +55,7 @@ Then delete the download. To remove: `powershell -ExecutionPolicy Bypass -File "
 
 Stopping the service leaves the current blocks in place. Uninstalling lifts them.
 
-To check it works: the device appears under Devices within a minute. Mark ChatGPT Blocked, wait 5 minutes,
+To check it works: the device appears under Devices within a minute. Mark ChatGPT Blocked, wait 2 minutes,
 restart Edge and open chatgpt.com.
 
 A `git pull` updates the hub only. To update agents, build again, download again and rerun the install script.
@@ -85,6 +86,25 @@ also sets `URLBlocklist`, the browser uses only one of the two lists. Firefox is
 Snap or Flatpak browsers may not read these folders. If the device cannot resolve the hub's computer
 name, set `AgentHost` to the hub's IP address and download again.
 
+## Website visits
+
+The agent reads browser history (Edge, Chrome, Brave, Chromium) once a minute and reports only visits to
+sites on the tool list: the listed domain, the browser, the user and the time. Page addresses, other sites
+and anything from before the agent was installed stay on the device. Visits synced from a person's other
+devices are skipped. Browsers keep no history for private windows or blocked pages, so those are not seen.
+
+Tell staff that AI use is logged by user name before you turn this on. Some states require notice.
+
+## User rules
+
+A rule under Users overrides the company status for one person. It applies in Edge and Chrome on Windows,
+within a minute or two while that person is signed in. The first time someone signs in to a device with
+user rules, sites are open until that first check.
+
+If Group Policy sets `URLBlocklist` for the computer, browsers ignore lists for single users. The agent then
+applies the company setting to everyone and says so under Devices. Linux works the same way, since its
+browsers take one list for the whole device.
+
 ## Network
 
 The admin pages listen on localhost only. The agent port answers agents and nothing else, over HTTPS.
@@ -102,7 +122,7 @@ To reset the password, stop the hub and delete `admin.json`.
 ## Next
 
 1. DNS log file import
-2. Departments, users, per-department status and logging exemptions
+2. Departments, per-department status and logging exemptions
 3. Block app installs (AppLocker or App Control)
 4. Code signing and agent updates
 5. Signed license file

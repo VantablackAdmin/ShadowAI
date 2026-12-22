@@ -9,7 +9,8 @@ var state = new StateFile(data);
 // Uninstall runs this so blocked sites do not stay blocked afterwards.
 if (args.Contains("--remove-policy"))
 {
-    Blocklist.Apply([], state);
+    Blocklist.Apply([], null, state);
+    Blocklist.ClearSignedOut(state);
     return;
 }
 

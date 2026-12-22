@@ -127,3 +127,7 @@ label:has(+ .help) { margin-bottom: .35rem; }
     .topbar nav { order: 3; flex-basis: 100%; margin: 0; }
 }
 .agents pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rule { display: grid; grid-template-columns: 1fr minmax(12rem, 16rem); gap: 1rem; align-items: center; margin-bottom: .6rem; color: var(--ink); }
+.rule select { margin: 0; }
+.wide { order: 1; flex-basis: 100%; margin: 0; font-size: .85rem; }
+.tools a .sub { margin: 0; justify-self: end; font-size: .85rem; }

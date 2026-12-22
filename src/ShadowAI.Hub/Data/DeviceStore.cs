@@ -12,12 +12,15 @@ public class Device
     public string KeyHash { get; set; } = "";
     public DateTimeOffset LastSeen { get; set; }
 
-    /// <summary>Agents check in every 5 minutes, so 15 allows for two misses.</summary>
+    /// <summary>What stopped the policy from applying there, in the agent's words.</summary>
+    public string? Problem { get; set; }
+
+    /// <summary>Agents check in every minute. 5 allows for a slow network.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Online => DateTimeOffset.UtcNow - LastSeen < TimeSpan.FromMinutes(15);
+    public bool Online => DateTimeOffset.UtcNow - LastSeen < TimeSpan.FromMinutes(5);
 }
 
-public record StoredEvent(string Device, DateTimeOffset Time, string Tool, string User, string Details);
+public record StoredEvent(string Device, DateTimeOffset Time, string Tool, string User, string Details, bool Blocked = false);
 
 public record EnrollmentToken(string Hash, DateTimeOffset Expires);
 
@@ -103,14 +106,25 @@ public class DeviceStore(string directory)
         }
     }
 
-    public void AddEvents(Device device, IEnumerable<AgentEvent> incoming)
+    public void AddEvents(Device device, IEnumerable<AgentEvent> incoming, Func<AgentEvent, bool> blocked)
     {
         lock (_gate)
         {
             var events = _events.Read() ?? [];
             events.AddRange(incoming.Take(200).Select(e =>
-                new StoredEvent(device.Name, e.Time, Trim(e.Tool, 100), Trim(e.User, 100), Trim(e.Details, 200))));
+                new StoredEvent(device.Name, e.Time, Trim(e.Tool, 100), Trim(e.User, 100), Trim(e.Details, 200), blocked(e))));
             _events.Write(events.TakeLast(EventLimit).ToList());
+        }
+    }
+
+    public void SetProblem(string id, string? problem)
+    {
+        lock (_gate)
+        {
+            var devices = _devices.Read() ?? [];
+            if (devices.FirstOrDefault(d => d.Id == id) is not { } device || device.Problem == problem) return;
+            device.Problem = problem is null ? null : Trim(problem, 300);
+            _devices.Write(devices);
         }
     }
 

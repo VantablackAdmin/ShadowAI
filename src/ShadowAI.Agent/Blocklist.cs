@@ -13,6 +13,9 @@ public static class Blocklist
         @"SOFTWARE\Policies\Google\Chrome\URLBlocklist",
     ];
 
+    public const string LinuxProblem = "User rules do not apply here. Linux browsers take one list for the whole device, so everyone gets the company setting.";
+    public const string GroupPolicyProblem = "User rules do not apply here. Group Policy already sets a site block list for the whole device, and browsers then ignore lists for single users.";
+
     /// <summary>
     /// Works out the new list. Entries someone else set, such as by Group Policy, are left alone.
     /// Policy entries are registry values named 1, 2, 3 and so on.
@@ -34,12 +37,74 @@ public static class Blocklist
         return (entries, added);
     }
 
-    public static void Apply(List<string> domains, StateFile file)
+    /// <summary>
+    /// Applies the list for everyone, or one list per user when perUser is set. Returns what got in the way, if anything.
+    /// </summary>
+    public static string? Apply(List<string> everyone, Dictionary<string, List<string>>? perUser, StateFile file)
     {
-        if (OperatingSystem.IsLinux()) WriteLinux(domains, LinuxFolders);
-        if (!OperatingSystem.IsWindows()) return;
+        if (OperatingSystem.IsLinux())
+        {
+            WriteLinux(everyone, LinuxFolders);
+            return perUser is null ? null : LinuxProblem;
+        }
+        if (!OperatingSystem.IsWindows()) return null;
+
+        string? problem = null;
         var state = file.Load();
-        foreach (var path in Keys) Write(path, domains, state, file);
+        foreach (var path in Keys)
+        {
+            // A list for the device makes the browser ignore the lists for users, so only one kind can be in place.
+            var split = perUser is not null;
+            if (split && SetByOthers(path, state))
+            {
+                split = false;
+                problem = GroupPolicyProblem;
+            }
+            // Signed out users have no registry loaded. Theirs is updated after they sign in.
+            foreach (var account in Accounts.All())
+            {
+                using var hive = Registry.Users.OpenSubKey(account.Sid);
+                if (hive is null) continue;
+                var list = split ? perUser!.GetValueOrDefault(account.Name) ?? everyone : [];
+                var userPath = $@"{account.Sid}\{path}";
+                Write(Registry.Users, userPath, userPath, list, state, file);
+            }
+            Write(Registry.LocalMachine, path, path, split ? [] : everyone, state, file);
+        }
+        return problem;
+    }
+
+    /// <summary>For uninstall: lifts blocks from users who are signed out, by loading their registry for a moment.</summary>
+    public static void ClearSignedOut(StateFile file)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        const string mount = "ShadowAI-Uninstall";
+        var state = file.Load();
+        foreach (var account in Accounts.All())
+        {
+            var mine = Keys.Where(k => state.Added.GetValueOrDefault($@"{account.Sid}\{k}") is { Count: > 0 }).ToList();
+            if (mine.Count == 0 || !Reg("load", $@"HKU\{mount}", Path.Combine(account.Home, "NTUSER.DAT"))) continue;
+            try
+            {
+                foreach (var key in mine) Write(Registry.Users, $@"{mount}\{key}", $@"{account.Sid}\{key}", [], state, file);
+            }
+            finally { Reg("unload", $@"HKU\{mount}"); }
+        }
+    }
+
+    private static bool Reg(params string[] arguments)
+    {
+        using var process = System.Diagnostics.Process.Start(Path.Combine(Environment.SystemDirectory, "reg.exe"), arguments);
+        process.WaitForExit();
+        return process.ExitCode == 0;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool SetByOthers(string path, State state)
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(path);
+        var mine = state.Added.GetValueOrDefault(path) ?? [];
+        return key is not null && key.GetValueNames().Any(n => !mine.Contains(key.GetValue(n)?.ToString() ?? "", StringComparer.OrdinalIgnoreCase));
     }
 
     // Where Chrome, Chromium (two package layouts) and Edge look for managed policy.
@@ -75,21 +140,29 @@ public static class Blocklist
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Write(string path, List<string> domains, State state, StateFile file)
+    private static void Write(RegistryKey root, string path, string owner, List<string> domains, State state, StateFile file)
     {
-        using var key = Registry.LocalMachine.CreateSubKey(path);
-        var current = key.GetValueNames().ToDictionary(n => n, n => key.GetValue(n)?.ToString() ?? "");
-        var before = state.Added.GetValueOrDefault(path) ?? [];
-        var (entries, added) = Merge(current, before, domains);
+        var before = state.Added.GetValueOrDefault(owner) ?? [];
+        if (domains.Count == 0 && before.Count == 0) return;
 
-        // Note what is ours before touching the registry. A crash halfway must not leave a block nobody can lift.
-        state.Added[path] = [.. before.Union(added)];
-        file.Save(state);
+        bool empty;
+        using (var key = root.CreateSubKey(path))
+        {
+            var current = key.GetValueNames().ToDictionary(n => n, n => key.GetValue(n)?.ToString() ?? "");
+            var (entries, added) = Merge(current, before, domains);
 
-        foreach (var name in current.Keys.Where(n => !entries.ContainsKey(n))) key.DeleteValue(name);
-        foreach (var (name, value) in entries)
-            if (current.GetValueOrDefault(name) != value) key.SetValue(name, value, RegistryValueKind.String);
-        state.Added[path] = added;
+            // Note what is ours before touching the registry. A crash halfway must not leave a block nobody can lift.
+            state.Added[owner] = [.. before.Union(added)];
+            file.Save(state);
+
+            foreach (var name in current.Keys.Where(n => !entries.ContainsKey(n))) key.DeleteValue(name);
+            foreach (var (name, value) in entries)
+                if (current.GetValueOrDefault(name) != value) key.SetValue(name, value, RegistryValueKind.String);
+            state.Added[owner] = added;
+            empty = entries.Count == 0 && key.SubKeyCount == 0;
+        }
+        // An empty list for the device still counts as a list, and would hide the lists for users.
+        if (empty) root.DeleteSubKey(path, throwOnMissingSubKey: false);
         file.Save(state);
     }
 }

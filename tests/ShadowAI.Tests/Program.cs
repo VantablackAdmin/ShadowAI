@@ -64,8 +64,26 @@ var policy = AgentAccess.PolicyFor(
 [
     new AiTool { Name = "A", Status = ToolStatus.Blocked, Domains = ["a.example"] },
     new AiTool { Name = "B", Status = ToolStatus.Review, Domains = ["b.example"], Signatures = ["b"] },
-]);
-Check("only blocked domains are sent", policy.BlockedDomains is ["a.example"] && policy.Watched is [{ Name: "B", Blocked: false }]);
+], []);
+Check("only blocked domains are sent", policy.BlockedDomains is ["a.example"] && policy.UserBlocks is null);
+
+var users = new UserStore(folder);
+AiTool open = new() { Id = 1, Name = "Open", Domains = ["open.example"] }, shut = new() { Id = 2, Name = "Shut", Status = ToolStatus.Blocked, Domains = ["shut.example"] };
+Check("no rules, one list for the device", AgentAccess.PolicyFor([open, shut], users.Seen("d1", [@"CORP\ann", @"CORP\bob"])).UserBlocks is null);
+users.SetRules(@"corp\ANN", new() { [1] = true, [2] = false });
+var split = AgentAccess.PolicyFor([open, shut], users.Seen("d1", [@"CORP\ann", @"CORP\bob"]));
+Check("user rule blocks and allows for that user only", split.BlockedDomains is ["shut.example"]
+    && split.UserBlocks![@"CORP\ann"] is ["open.example"] && split.UserBlocks[@"CORP\bob"] is ["shut.example"]);
+Check("a device without that user is not split", AgentAccess.PolicyFor([open, shut], users.Seen("d2", [@"CORP\bob"])).UserBlocks is null);
+users.ForgetTool(1);
+Check("removing a tool removes its rules", !users.Find(@"CORP\ann")!.Rules.ContainsKey(1));
+users.ForgetDevice("d1"); users.ForgetDevice("d2");
+Check("users without a device or a rule are dropped", users.All() is [{ Name: @"CORP\ann" }]);
+
+List<WatchedTool> watched = [new("Site", [], ["a.example"]), new("Sub", [], ["x.a.example"])];
+Check("visit matches the closest site", Visits.Match("https://www.x.a.example/chat?q=1", watched)?.Tool == "Sub"
+    && Visits.Match("https://a.example/", watched)?.Tool == "Site" && Visits.Match("https://nota.example/", watched) is null);
+Check("service accounts are skipped", Accounts.Linux(["root:x:0:0::/root:/bin/sh", "ann:x:1000:1000::/home/ann:/bin/sh", "nobody:x:65534:0::/:/x", "build:x:3000:1::/b:/sbin/nologin"]) is [{ Name: "ann" }]);
 
 var existing = new Dictionary<string, string> { ["1"] = "set-by-gpo.example", ["2"] = "old.example" };
 var (entries, added) = Blocklist.Merge(existing, ["old.example"], ["new.example", "set-by-gpo.example"]);

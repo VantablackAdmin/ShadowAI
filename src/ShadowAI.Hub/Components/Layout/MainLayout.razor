@@ -7,6 +7,7 @@
         <nav aria-label="Main">
             <a href="/" aria-current="@(Section is "" or "tools" ? "page" : null)">Tools</a>
             <a href="/devices" aria-current="@(Section == "devices" ? "page" : null)">Devices</a>
+            <a href="/users" aria-current="@(Section == "users" ? "page" : null)">Users</a>
             <a href="/activity" aria-current="@(Section == "activity" ? "page" : null)">Activity</a>
         </nav>
         <form method="post" action="/logout">

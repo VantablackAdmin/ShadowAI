@@ -53,10 +53,17 @@ public class AgentAccess
         return buffer.ToArray();
     }
 
-    public static Policy PolicyFor(IEnumerable<AiTool> tools) => new(
-        tools.Where(t => t.Status == ToolStatus.Blocked).SelectMany(t => t.Domains).Order().ToList(),
-        tools.Where(t => t.Signatures.Count > 0)
-             .Select(t => new WatchedTool(t.Name, t.Status == ToolStatus.Blocked, t.Signatures)).ToList());
+    public static Policy PolicyFor(List<AiTool> tools, List<HubUser> users)
+    {
+        List<string> Domains(Func<AiTool, bool> blocked) => tools.Where(blocked).SelectMany(t => t.Domains).Order().ToList();
+
+        var everyone = Domains(t => t.Status == ToolStatus.Blocked);
+        var perUser = users.ToDictionary(u => u.Name, u => Domains(u.Blocks));
+        return new(everyone,
+            tools.Select(t => new WatchedTool(t.Name, t.Signatures, t.Domains)).ToList(),
+            // Lists per user only where someone differs. One list for the device is the stronger block.
+            perUser.Values.All(list => list.SequenceEqual(everyone)) ? null : perUser);
+    }
 
     // Self-signed. Agents accept only this certificate, by its hash, so no certificate authority is needed.
     private static X509Certificate2 LoadOrCreate(string path, string host)

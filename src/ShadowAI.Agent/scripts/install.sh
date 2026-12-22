@@ -11,6 +11,7 @@ install -d -m 755 "$app"
 # Only root may read the settings and the device key.
 install -d -m 700 "$data"
 install -m 755 "$here/ShadowAI.Agent" "$here/uninstall.sh" "$app/"
+install -m 644 "$here/libe_sqlite3.so" "$app/"
 install -m 600 "$here/agent.json" "$data/"
 # A new package means enroll again, which keeps this machine's slot.
 if [ -f "$data/state.json" ]; then

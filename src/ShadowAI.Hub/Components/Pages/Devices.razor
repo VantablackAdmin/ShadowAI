@@ -1,6 +1,7 @@
 @page "/devices"
 @attribute [Authorize]
 @inject DeviceStore Store
+@inject UserStore Users
 @inject ShadowAI.Hub.AgentAccess Access
 @inject NavigationManager Nav
 
@@ -64,6 +65,10 @@ else
         {
             <li>
                 <span><strong>@device.Name</strong><small>Last check-in @device.LastSeen.ToLocalTime().ToString("g")</small></span>
+                @if (device.Problem is not null)
+                {
+                    <p class="error wide">@device.Problem</p>
+                }
                 <span class="badge @(device.Online ? "approved" : "review")">@(device.Online ? "Online" : "Offline")</span>
                 <details class="confirm">
                     <summary>Remove</summary>
@@ -98,6 +103,7 @@ else
     private void Remove(string id)
     {
         Store.Remove(id);
+        Users.ForgetDevice(id);
         Nav.NavigateTo("/devices");
     }
 }

@@ -7,14 +7,14 @@ namespace ShadowAI.Agent;
 public static class Processes
 {
     /// <summary>Watched tools that are running now, with the signed in user who runs each.</summary>
-    public static IEnumerable<(string Tool, bool Blocked, string Path, string User)> Running(IEnumerable<WatchedTool> watched)
+    public static IEnumerable<(string Tool, string Path, string User)> Running(IEnumerable<WatchedTool> watched)
     {
-        var found = new HashSet<(string, bool, string, string)>();
+        var found = new HashSet<(string, string, string)>();
         foreach (var tool in watched)
             foreach (var name in tool.Processes)
                 foreach (var process in Process.GetProcessesByName(ProcessName(name)))
                     using (process)
-                        found.Add((tool.Name, tool.Blocked, PathOf(process) ?? name, UserOf(process)));
+                        found.Add((tool.Name, PathOf(process) ?? name, UserOf(process)));
         return found;
     }
 
@@ -34,12 +34,19 @@ public static class Processes
         if (!OperatingSystem.IsWindows()) return LinuxUser(process.Id);
         try
         {
-            // 5 asks Windows for the user name of the session.
-            if (!WTSQuerySessionInformation(IntPtr.Zero, process.SessionId, 5, out var buffer, out _)) return "";
-            try { return Marshal.PtrToStringUni(buffer) ?? ""; }
-            finally { WTSFreeMemory(buffer); }
+            // DOMAIN\name, the same form the list of accounts uses.
+            var name = Session(process.SessionId, 5);
+            return name.Length == 0 ? "" : $@"{Session(process.SessionId, 7)}\{name}";
         }
         catch (InvalidOperationException) { return ""; } // It exited while we looked.
+    }
+
+    // 5 is the user name of a Windows session, 7 is its domain.
+    private static string Session(int id, int what)
+    {
+        if (!WTSQuerySessionInformation(IntPtr.Zero, id, what, out var buffer, out _)) return "";
+        try { return Marshal.PtrToStringUni(buffer) ?? ""; }
+        finally { WTSFreeMemory(buffer); }
     }
 
     // The agent runs as root, so ask the kernel who owns the process.

@@ -2,6 +2,7 @@
 @page "/tools/{Id:long}"
 @attribute [Authorize]
 @inject ToolStore Store
+@inject UserStore Users
 @inject NavigationManager Nav
 
 <PageTitle>@(Id == 0 ? "Add a tool" : "Edit tool")</PageTitle>
@@ -39,8 +40,12 @@ else
             </select>
         </label>
         </div>
+        @if (Id != 0)
+        {
+            <p class="help">The status is for everyone. To change it for one person, open them under <a href="/users">Users</a>@(_rules == 0 ? "." : $", where {_rules} {(_rules == 1 ? "person has" : "people have")} their own rule for this tool.")</p>
+        }
         <label>Websites, one per line <textarea name="Input.Domains" rows="4" placeholder="example.com" aria-describedby="sites-help">@Input.Domains</textarea></label>
-        <p class="help" id="sites-help">When the tool is Blocked, these sites and their subdomains will not open in Edge or Chrome.</p>
+        <p class="help" id="sites-help">When the tool is Blocked, these sites and their subdomains will not open in Edge or Chrome. Visits show under Activity.</p>
         <label>App process names, one per line <textarea name="Input.Signatures" rows="3" placeholder="example.exe" aria-describedby="apps-help">@Input.Signatures</textarea></label>
         <p class="help" id="apps-help">Shown under Activity when one is running. Apps are reported, not stopped, even when the tool is Blocked.</p>
         <div class="actions">
@@ -66,6 +71,7 @@ else
     [Parameter] public long Id { get; set; }
     [SupplyParameterFromForm(FormName = "save")] public Form? Input { get; set; }
 
+    private int _rules;
     private bool _missing;
     private string? _error;
 
@@ -77,6 +83,7 @@ else
             _missing = true;
             return;
         }
+        _rules = Users.All().Count(u => u.Rules.ContainsKey(Id));
         Input ??= new Form
         {
             Name = tool.Name,
@@ -104,6 +111,7 @@ else
     private void Delete()
     {
         Store.Delete(Id);
+        Users.ForgetTool(Id);
         Nav.NavigateTo("/");
     }
 

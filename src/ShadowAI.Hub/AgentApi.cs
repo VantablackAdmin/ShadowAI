@@ -17,13 +17,26 @@ public static class AgentApi
             return response is null ? Results.Text(error, statusCode: 403) : Results.Ok(response);
         });
 
-        api.MapGet("/policy", (HttpContext ctx, DeviceStore devices, ToolStore tools) =>
-            Device(ctx, devices) is null ? Results.Unauthorized() : Results.Ok(AgentAccess.PolicyFor(tools.All())));
-
-        api.MapPost("/events", (List<AgentEvent> events, HttpContext ctx, DeviceStore devices) =>
+        api.MapPost("/policy", (CheckIn checkIn, HttpContext ctx, DeviceStore devices, ToolStore tools, UserStore users) =>
         {
             if (Device(ctx, devices) is not { } device) return Results.Unauthorized();
-            devices.AddEvents(device, events);
+            devices.SetProblem(device.Id, checkIn.Problem);
+            return Results.Ok(AgentAccess.PolicyFor(tools.All(), users.Seen(device.Id, checkIn.Users ?? [])));
+        });
+
+        // Agents from before user rules ask this way. They get the company setting.
+        api.MapGet("/policy", (HttpContext ctx, DeviceStore devices, ToolStore tools) =>
+            Device(ctx, devices) is null ? Results.Unauthorized() : Results.Ok(AgentAccess.PolicyFor(tools.All(), [])));
+
+        api.MapPost("/events", (List<AgentEvent> events, HttpContext ctx, DeviceStore devices, ToolStore tools, UserStore users) =>
+        {
+            if (Device(ctx, devices) is not { } device) return Results.Unauthorized();
+            var list = tools.All();
+            var people = users.All();
+            devices.AddEvents(device, events, e =>
+                list.FirstOrDefault(t => t.Name == e.Tool) is { } tool &&
+                (people.FirstOrDefault(u => u.Name.Equals(e.User, StringComparison.OrdinalIgnoreCase))?.Blocks(tool)
+                    ?? tool.Status == ShadowAI.Hub.Models.ToolStatus.Blocked));
             return Results.Ok();
         });
 

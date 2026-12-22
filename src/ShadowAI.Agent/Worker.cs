@@ -10,6 +10,8 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
 {
     // The same app and user is reported once an hour, not every cycle.
     private readonly Dictionary<(string Details, string User), DateTimeOffset> _reported = [];
+    private readonly Visits _visits = new(file.Folder);
+    private string? _problem;
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -21,7 +23,7 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
         }
 
         using var http = Client(settings);
-        var wait = TimeSpan.FromSeconds(config.GetValue("IntervalSeconds", 300));
+        var wait = TimeSpan.FromSeconds(config.GetValue("IntervalSeconds", 60));
         while (!stop.IsCancellationRequested)
         {
             try { await CycleAsync(http, settings, stop); }
@@ -49,31 +51,53 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             file.Save(state);
         }
 
-        using var request = Authorized(HttpMethod.Get, "api/agent/policy", state);
+        var accounts = Accounts.All();
+        using var request = Authorized(HttpMethod.Post, "api/agent/policy", state);
+        request.Content = JsonContent.Create(new CheckIn([.. accounts.Select(a => a.Name)], _problem));
         var response = await http.SendAsync(request, stop);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
             // Removed on the hub: lift the blocks and stay quiet.
-            Blocklist.Apply([], file);
+            Blocklist.Apply([], null, file);
             log.LogError("This device was removed from the hub.");
             return;
         }
         response.EnsureSuccessStatusCode();
         var policy = (await response.Content.ReadFromJsonAsync<Policy>(stop))!;
-        Blocklist.Apply(policy.BlockedDomains, file);
+        var problem = Blocklist.Apply(policy.BlockedDomains, policy.UserBlocks, file);
+        if (problem is not null && problem != _problem) log.LogWarning("{Problem}", problem);
+        _problem = problem;
 
+        state = file.Load(); // Apply keeps its own notes there.
         var now = DateTimeOffset.UtcNow;
-        var events = Processes.Running(policy.Watched)
-            .Select(p => new AgentEvent(now, p.Tool, p.User,
-                $"Running: {p.Path}{(p.Blocked ? " (marked Blocked)" : "")}"))
-            .Where(e => !_reported.TryGetValue((e.Details, e.User), out var last) || now - last >= TimeSpan.FromHours(1))
-            .ToList();
-        if (events.Count == 0) return;
+        var running = Processes.Running(policy.Watched)
+            .Select(p => new AgentEvent(now, p.Tool, p.User, $"Running: {p.Path}"));
+        var visited = _visits.New(accounts, policy.Watched, state.LastVisit, state.Joined)
+            .Select(v => new AgentEvent(v.Time, v.Tool, v.User, $"Visited {v.Domain} in {v.Browser}"));
 
-        using var post = Authorized(HttpMethod.Post, "api/agent/events", state);
-        post.Content = JsonContent.Create(events);
-        (await http.SendAsync(post, stop)).EnsureSuccessStatusCode();
-        foreach (var e in events) _reported[(e.Details, e.User)] = now;
+        // One report an hour for the same thing, not one for every page.
+        var events = new List<AgentEvent>();
+        foreach (var e in running.Concat(visited))
+        {
+            if (_reported.TryGetValue((e.Details, e.User), out var last) && e.Time - last < TimeSpan.FromHours(1)) continue;
+            _reported[(e.Details, e.User)] = e.Time;
+            events.Add(e);
+        }
+
+        if (events.Count > 0)
+        {
+            using var post = Authorized(HttpMethod.Post, "api/agent/events", state);
+            post.Content = JsonContent.Create(events);
+            try { (await http.SendAsync(post, stop)).EnsureSuccessStatusCode(); }
+            catch
+            {
+                // Not delivered, so forget it was reported. LastVisit is not saved yet either.
+                foreach (var e in events) _reported.Remove((e.Details, e.User));
+                _visits.Forget();
+                throw;
+            }
+        }
+        file.Save(state);
     }
 
     // Trusts one certificate, the hub's, and no other.

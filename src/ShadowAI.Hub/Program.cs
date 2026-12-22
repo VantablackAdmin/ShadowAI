@@ -21,6 +21,7 @@ else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.U
 builder.Services.AddSingleton(new ToolStore(directory));
 builder.Services.AddSingleton(new AdminStore(directory));
 builder.Services.AddSingleton(new DeviceStore(directory));
+builder.Services.AddSingleton(new UserStore(directory));
 
 var agents = new AgentAccess(builder.Configuration, builder.Environment.ContentRootPath, directory);
 builder.Services.AddSingleton(agents);
