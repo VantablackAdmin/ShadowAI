@@ -7,15 +7,26 @@ namespace ShadowAI.Agent;
 public static class Processes
 {
     /// <summary>Watched tools that are running now, with the signed in user who runs each.</summary>
-    public static IEnumerable<(string Tool, bool Blocked, string Process, string User)> Running(IEnumerable<WatchedTool> watched)
+    public static IEnumerable<(string Tool, bool Blocked, string Path, string User)> Running(IEnumerable<WatchedTool> watched)
     {
         var found = new HashSet<(string, bool, string, string)>();
         foreach (var tool in watched)
             foreach (var name in tool.Processes)
-                foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(name)))
+                foreach (var process in Process.GetProcessesByName(ProcessName(name)))
                     using (process)
-                        found.Add((tool.Name, tool.Blocked, name, UserOf(process)));
+                        found.Add((tool.Name, tool.Blocked, PathOf(process) ?? name, UserOf(process)));
         return found;
+    }
+
+    /// <summary>"claude.exe" and "claude" both mean claude. Other dots, as in python3.12, are part of the name.</summary>
+    public static string ProcessName(string name) =>
+        name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+
+    // The path tells apart apps that share a name, such as Claude Code and the Claude desktop app.
+    private static string? PathOf(Process process)
+    {
+        try { return process.MainModule?.FileName; }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
     }
 
     private static string UserOf(Process process)
@@ -42,7 +53,7 @@ public static class Processes
             // Directory accounts are not in passwd, so fall back to the number.
             return account?[0] ?? $"uid {uid}";
         }
-        catch (IOException) { return ""; } // It exited while we looked.
+        catch (Exception e) when (e is IOException or InvalidOperationException) { return ""; } // It exited while we looked.
     }
 
     [DllImport("wtsapi32.dll", EntryPoint = "WTSQuerySessionInformationW", SetLastError = true)]

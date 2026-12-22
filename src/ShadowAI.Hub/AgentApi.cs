@@ -34,7 +34,7 @@ public static class AgentApi
             if (access.Port == 0 || !(linux ? access.LinuxBuilt : access.Built)) return Results.Redirect("/devices");
             var token = devices.CreateToken(TimeSpan.FromHours(24));
             return Results.File(access.Package(token, linux), "application/zip",
-                linux ? "ShadowAI-Agent-Linux.zip" : "ShadowAI-Agent.zip");
+                linux ? "ShadowAI-Agent-Linux.zip" : "ShadowAI-Agent-Windows.zip");
         }).RequireAuthorization();
     }
 

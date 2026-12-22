@@ -11,6 +11,10 @@ public class Device
     public string Name { get; set; } = "";
     public string KeyHash { get; set; } = "";
     public DateTimeOffset LastSeen { get; set; }
+
+    /// <summary>Agents check in every 5 minutes, so 15 allows for two misses.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Online => DateTimeOffset.UtcNow - LastSeen < TimeSpan.FromMinutes(15);
 }
 
 public record StoredEvent(string Device, DateTimeOffset Time, string Tool, string User, string Details);

@@ -31,6 +31,8 @@ public class ToolStore(string directory)
             if (domain is null) return $"'{raw.Trim()}' is not a domain.";
             if (!domains.Contains(domain)) domains.Add(domain);
         }
+        if (tool.Signatures.FirstOrDefault(s => s.Contains('/') || s.Contains('\\')) is { } path)
+            return $"'{path.Trim()}' is a path. Enter only the app's process name, such as claude.exe.";
         var signatures = tool.Signatures.Select(s => s.Trim()).Where(s => s.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 

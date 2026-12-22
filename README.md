@@ -1,6 +1,6 @@
 # ShadowAI Hub
 
-One place to list AI tools, decide what is allowed, and see who reaches them.
+One place to list AI tools, block their sites on company devices, and see which AI apps are running.
 
 ## Run
 
@@ -15,12 +15,12 @@ Open http://localhost:5100 and set the admin password (12 characters or more).
 
 - AI tool list with Review, Approved and Blocked
 - Windows and Linux agents: block Blocked tools' domains in Edge and Chrome (and Chromium on Linux), report watched apps that are running
-- Devices page: download the agent, see activity, remove a device
+- Devices page: download the agent, see which devices are online, remove a device
+- Activity page: AI apps found running, with the user and the device
 - 5 device limit
 - Admin sign in
 
-Not covered yet: Firefox and other browsers, blocking installs, tools run through Node or Python,
-DNS log import, departments, licenses, agent updates.
+Not covered yet: recording website visits, stopping apps (they are reported only), Firefox and other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses, agent updates.
 
 ## Connect agents
 
@@ -36,7 +36,7 @@ Run these on the hub computer, in Windows (not WSL, so other machines can reach 
 
 3. Allow the port, in an administrator PowerShell:
 
-        New-NetFirewallRule -DisplayName "ShadowAI agents" -Direction Inbound -Protocol TCP -LocalPort 5443 -Action Allow
+        New-NetFirewallRule -DisplayName "ShadowAI agents" -Direction Inbound -Protocol TCP -LocalPort 5443 -Profile Domain,Private -Action Allow
 
 4. Start the hub, open Devices, and download the agent. The download works for 24 hours.
 
@@ -45,6 +45,19 @@ On each device, unzip it and run in an administrator PowerShell, from that folde
     powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 Then delete the download. To remove: `powershell -ExecutionPolicy Bypass -File "C:\Program Files\ShadowAI Agent\uninstall.ps1"`
+
+| Task | Command (administrator PowerShell) |
+| --- | --- |
+| Status | `Get-Service ShadowAIAgent` |
+| Stop, start | `Stop-Service ShadowAIAgent`, `Start-Service ShadowAIAgent` |
+| Logs | Event Viewer, Windows Logs, Application |
+
+Stopping the service leaves the current blocks in place. Uninstalling lifts them.
+
+To check it works: the device appears under Devices within a minute. Mark ChatGPT Blocked, wait 5 minutes,
+restart Edge and open chatgpt.com.
+
+A `git pull` updates the hub only. To update agents, build again, download again and rerun the install script.
 
 Agents find the hub by its computer name. Set `AgentHost` in `appsettings.Local.json` to use another name.
 The exe is not code signed yet, so Windows or antivirus may warn about it.

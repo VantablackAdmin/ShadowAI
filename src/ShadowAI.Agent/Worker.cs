@@ -8,8 +8,8 @@ namespace ShadowAI.Agent;
 
 public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) : BackgroundService
 {
-    // The same tool and user is reported once an hour, not every cycle.
-    private readonly Dictionary<(string, string), DateTimeOffset> _reported = [];
+    // The same app and user is reported once an hour, not every cycle.
+    private readonly Dictionary<(string Details, string User), DateTimeOffset> _reported = [];
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -64,16 +64,16 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
 
         var now = DateTimeOffset.UtcNow;
         var events = Processes.Running(policy.Watched)
-            .Where(p => !_reported.TryGetValue((p.Tool, p.User), out var last) || now - last >= TimeSpan.FromHours(1))
             .Select(p => new AgentEvent(now, p.Tool, p.User,
-                $"{p.Process} is running{(p.Blocked ? " (marked Blocked)" : "")}"))
+                $"Running: {p.Path}{(p.Blocked ? " (marked Blocked)" : "")}"))
+            .Where(e => !_reported.TryGetValue((e.Details, e.User), out var last) || now - last >= TimeSpan.FromHours(1))
             .ToList();
         if (events.Count == 0) return;
 
         using var post = Authorized(HttpMethod.Post, "api/agent/events", state);
         post.Content = JsonContent.Create(events);
         (await http.SendAsync(post, stop)).EnsureSuccessStatusCode();
-        foreach (var e in events) _reported[(e.Tool, e.User)] = now;
+        foreach (var e in events) _reported[(e.Details, e.User)] = now;
     }
 
     // Trusts one certificate, the hub's, and no other.
@@ -96,8 +96,11 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
         return request;
     }
 
-    // Windows gives each install an ID that survives reinstalling the agent.
-    private static string MachineId()
+    // Computers cloned from one image can share an ID, so the name is part of it.
+    private static string MachineId() => $"{InstallId()}/{Environment.MachineName}";
+
+    // Each Windows or Linux install has an ID that survives reinstalling the agent.
+    private static string InstallId()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -105,6 +108,6 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             if (key?.GetValue("MachineGuid") is string id) return id;
         }
         if (File.Exists("/etc/machine-id")) return File.ReadAllText("/etc/machine-id").Trim();
-        return Environment.MachineName;
+        return "";
     }
 }

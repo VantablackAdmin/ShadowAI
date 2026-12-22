@@ -14,6 +14,10 @@ var directory = builder.Configuration["DataDirectory"];
 if (string.IsNullOrWhiteSpace(directory))
     directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ShadowAIHub");
 
+// The folder holds the password hash and the hub's private key, so only this account may open it.
+if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
+else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
 builder.Services.AddSingleton(new ToolStore(directory));
 builder.Services.AddSingleton(new AdminStore(directory));
 builder.Services.AddSingleton(new DeviceStore(directory));

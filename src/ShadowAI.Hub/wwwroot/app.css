@@ -100,12 +100,26 @@ details button { margin-top: .75rem; }
 .bars b { text-align: right; }
 
 .topbar nav { display: flex; gap: 1.25rem; margin-left: auto; margin-right: 1.25rem; }
-.topbar nav a { color: var(--ink); text-decoration: none; font-weight: 600; font-size: .9rem; }
+.topbar nav a { padding: .25rem 0; border-bottom: 2px solid transparent; color: var(--ink); text-decoration: none; font-weight: 600; font-size: .9rem; }
 .rows li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: .9rem 1.1rem; }
 .rows li > span small { display: block; }
 .rows form { margin: 0; }
-.section { font-family: var(--serif); font-weight: 400; font-size: 1.8rem; margin: 2rem 0 .75rem; }
 pre { overflow-x: auto; padding: .75rem; border-radius: 10px; background: rgb(12 4 32 / .45); }
 .card { margin-bottom: 1.25rem; }
 .overview .card { margin-bottom: 0; }
-.note { margin-bottom: 1rem; }
+
+.topbar nav a[aria-current] { border-color: var(--accent); }
+.sub { max-width: 44rem; }
+.help { margin: 0 0 1rem; font-size: .85rem; color: var(--muted); }
+label:has(+ .help) { margin-bottom: .35rem; }
+::placeholder { color: rgb(211 200 239 / .55); }
+.rows li > span:first-child { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+details.card { margin-top: 0; padding: 1.1rem 1.25rem; border: 1px solid var(--line); }
+.confirm { margin: 0; padding: 0; border: 0; }
+.confirm summary { color: var(--red); }
+.confirm[open] { flex-basis: 100%; }
+.confirm p { margin: .5rem 0 0; }
+@media (max-width: 40rem) {
+    .topbar { flex-wrap: wrap; gap: .5rem 1rem; padding: .75rem 1.25rem; }
+    .topbar nav { order: 3; flex-basis: 100%; margin: 0; }
+}

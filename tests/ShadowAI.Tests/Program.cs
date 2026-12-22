@@ -36,6 +36,9 @@ Check("remove frees its domain", tools.Find(tool.Id) is null && tools.Save(new A
 
 Check("list survives a restart", new ToolStore(folder).All().Any(t => t.Name == "Again"));
 
+Check("app path refused", tools.Save(new AiTool { Name = "P", Signatures = [@"C:\Apps\p.exe"] }) is not null);
+Check("process name drops only .exe", Processes.ProcessName("Claude.exe") == "Claude" && Processes.ProcessName("python3.12") == "python3.12");
+
 var admin = new AdminStore(folder);
 Check("short password refused", !admin.Create("short"));
 Check("password set", admin.Create("correct horse battery"));

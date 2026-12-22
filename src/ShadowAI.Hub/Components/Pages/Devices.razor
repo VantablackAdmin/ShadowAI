@@ -8,7 +8,7 @@
 <div class="page-head">
     <div>
         <h1>Devices</h1>
-        <p class="sub">@_devices.Count of @DeviceStore.FreeLimit free devices in use.</p>
+        <p class="sub">@_devices.Count of @DeviceStore.FreeLimit free devices in use.@(_devices.Count >= DeviceStore.FreeLimit ? " Remove one to add another." : "")</p>
     </div>
     @if (Access.Port > 0)
     {
@@ -33,73 +33,81 @@
 
 @if (Access.Port == 0)
 {
-    <section class="card"><h2>Agent connections are off</h2>
+    <section class="card"><h2>Turn on agent connections</h2>
         <p>Create <code>appsettings.Local.json</code> in <code>src/ShadowAI.Hub</code> with the line below, then restart the hub.</p>
         <pre>{ "AgentPort": 5443 }</pre>
     </section>
 }
+else if (!Access.Built && !Access.LinuxBuilt)
+{
+    <section class="card"><h2>Build the agent once to download it</h2>
+        <p>Run the line for the devices you have, in the ShadowAI folder. Then reload this page.</p>
+        <p>Windows</p><pre>@WindowsBuild</pre>
+        <p>Linux</p><pre>@LinuxBuild</pre>
+    </section>
+}
 else
 {
-    <p class="sub note">Agents connect to https://@Access.Host:@Access.Port. A download works for 24 hours.</p>
-    @if (!Access.Built || !Access.LinuxBuilt)
-    {
-        <section class="card"><h2>Build an agent once to download it</h2>
-            <p>Run in the ShadowAI folder, then reload this page.</p>
-            @if (!Access.Built)
-            {
-                <pre>dotnet publish src/ShadowAI.Agent -c Release -r win-x64 --self-contained -o agent-build</pre>
-            }
-            @if (!Access.LinuxBuilt)
-            {
-                <pre>dotnet publish src/ShadowAI.Agent -c Release -r linux-x64 --self-contained -o agent-build-linux</pre>
-            }
-        </section>
-    }
+    <details class="card">
+        <summary>How to install</summary>
+        <p>Download the agent, unzip it on the device and run its line from that folder. The device shows up here within a minute.
+            One download works on any number of devices for 24 hours. Keep it private, since anyone who has it can add a device.</p>
+        <p>Windows, in an administrator PowerShell</p>
+        @if (Access.Built)
+        {
+            <pre>powershell -ExecutionPolicy Bypass -File .\install.ps1</pre>
+        }
+        else
+        {
+            <p class="help">Not built yet. Run this in the ShadowAI folder on the hub, then reload this page.</p>
+            <pre>@WindowsBuild</pre>
+        }
+        <p>Linux</p>
+        @if (Access.LinuxBuilt)
+        {
+            <pre>sudo sh install.sh</pre>
+        }
+        else
+        {
+            <p class="help">Not built yet. Run this in the ShadowAI folder on the hub, then reload this page.</p>
+            <pre>@LinuxBuild</pre>
+        }
+        <p class="help">Devices connect to https://@Access.Host:@Access.Port, so they must be able to reach that name and port.</p>
+    </details>
 }
 
-@if (_devices.Count > 0)
+@if (_devices.Count == 0)
+{
+    <div class="tools empty">No devices yet.</div>
+}
+else
 {
     <ul class="tools rows">
         @foreach (var device in _devices)
         {
             <li>
-                <span><strong>@device.Name</strong><small>Last seen @device.LastSeen.ToLocalTime().ToString("g")</small></span>
-                <form method="post" @formname="@($"remove-{device.Id}")" @onsubmit="() => Remove(device.Id)">
-                    <AntiforgeryToken />
-                    <button type="submit" class="danger">Remove</button>
-                </form>
-            </li>
-        }
-    </ul>
-}
-
-<h2 class="section">Recent activity</h2>
-@if (_events.Count == 0)
-{
-    <div class="tools empty">Nothing reported yet.</div>
-}
-else
-{
-    <ul class="tools rows">
-        @foreach (var e in _events)
-        {
-            <li>
-                <span><strong>@e.Tool</strong><small>@e.Details</small></span>
-                <small>@e.User on @e.Device, @e.Time.ToLocalTime().ToString("g")</small>
+                <span><strong>@device.Name</strong><small>Last check-in @device.LastSeen.ToLocalTime().ToString("g")</small></span>
+                <span class="badge @(device.Online ? "approved" : "review")">@(device.Online ? "Online" : "Offline")</span>
+                <details class="confirm">
+                    <summary>Remove</summary>
+                    <form method="post" @formname="@($"remove-{device.Id}")" @onsubmit="() => Remove(device.Id)">
+                        <AntiforgeryToken />
+                        <p>Its sites unblock at the next check-in, and it stops reporting. The agent stays installed until you uninstall it there.</p>
+                        <button type="submit" class="danger">Remove @device.Name</button>
+                    </form>
+                </details>
             </li>
         }
     </ul>
 }
 
 @code {
-    private List<Device> _devices = [];
-    private List<StoredEvent> _events = [];
+    private const string WindowsBuild = "dotnet publish src/ShadowAI.Agent -c Release -r win-x64 --self-contained -o agent-build";
+    private const string LinuxBuild = "dotnet publish src/ShadowAI.Agent -c Release -r linux-x64 --self-contained -o agent-build-linux";
 
-    protected override void OnInitialized()
-    {
-        _devices = Store.All();
-        _events = Store.RecentEvents(50);
-    }
+    private List<Device> _devices = [];
+
+    protected override void OnInitialized() => _devices = Store.All();
 
     private void Remove(string id)
     {

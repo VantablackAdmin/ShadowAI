@@ -39,8 +39,7 @@ public static class Blocklist
         if (OperatingSystem.IsLinux()) WriteLinux(domains, LinuxFolders);
         if (!OperatingSystem.IsWindows()) return;
         var state = file.Load();
-        foreach (var path in Keys) Write(path, domains, state);
-        file.Save(state);
+        foreach (var path in Keys) Write(path, domains, state, file);
     }
 
     // Where Chrome, Chromium (two package layouts) and Edge look for managed policy.
@@ -76,15 +75,21 @@ public static class Blocklist
     }
 
     [SupportedOSPlatform("windows")]
-    private static void Write(string path, List<string> domains, State state)
+    private static void Write(string path, List<string> domains, State state, StateFile file)
     {
         using var key = Registry.LocalMachine.CreateSubKey(path);
         var current = key.GetValueNames().ToDictionary(n => n, n => key.GetValue(n)?.ToString() ?? "");
-        var (entries, added) = Merge(current, state.Added.GetValueOrDefault(path) ?? [], domains);
+        var before = state.Added.GetValueOrDefault(path) ?? [];
+        var (entries, added) = Merge(current, before, domains);
+
+        // Note what is ours before touching the registry. A crash halfway must not leave a block nobody can lift.
+        state.Added[path] = [.. before.Union(added)];
+        file.Save(state);
 
         foreach (var name in current.Keys.Where(n => !entries.ContainsKey(n))) key.DeleteValue(name);
         foreach (var (name, value) in entries)
             if (current.GetValueOrDefault(name) != value) key.SetValue(name, value, RegistryValueKind.String);
         state.Added[path] = added;
+        file.Save(state);
     }
 }

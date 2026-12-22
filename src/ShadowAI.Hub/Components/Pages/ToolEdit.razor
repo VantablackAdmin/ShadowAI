@@ -16,7 +16,7 @@ else
 {
     @if (_error is not null)
     {
-        <p class="error">@_error</p>
+        <p class="error" role="alert">@_error</p>
     }
     <form method="post" @formname="save" @onsubmit="Save">
         <AntiforgeryToken />
@@ -34,13 +34,15 @@ else
             <select name="Input.Status">
                 @foreach (var status in Enum.GetValues<ToolStatus>())
                 {
-                    <option selected="@(status == Input.Status)">@status</option>
+                    <option value="@status" selected="@(status == Input.Status)">@status.Label()</option>
                 }
             </select>
         </label>
         </div>
-        <label>Domains, one per line <textarea name="Input.Domains" rows="4">@Input.Domains</textarea></label>
-        <label>Install signatures, one per line <textarea name="Input.Signatures" rows="3">@Input.Signatures</textarea></label>
+        <label>Websites, one per line <textarea name="Input.Domains" rows="4" placeholder="example.com" aria-describedby="sites-help">@Input.Domains</textarea></label>
+        <p class="help" id="sites-help">When the tool is Blocked, these sites and their subdomains will not open in Edge or Chrome.</p>
+        <label>App process names, one per line <textarea name="Input.Signatures" rows="3" placeholder="example.exe" aria-describedby="apps-help">@Input.Signatures</textarea></label>
+        <p class="help" id="apps-help">Shown under Activity when one is running. Apps are reported, not stopped, even when the tool is Blocked.</p>
         <div class="actions">
             <button type="submit">Save</button>
             <a class="button secondary" href="/">Cancel</a>

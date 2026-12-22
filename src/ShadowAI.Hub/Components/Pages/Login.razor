@@ -14,7 +14,11 @@ else
 {
     @if (_error is not null)
     {
-        <p class="error">@_error</p>
+        <p class="error" role="alert">@_error</p>
+    }
+    @if (_needsSetup)
+    {
+        <p class="help">At least @AdminStore.MinimumLength characters. You use it to sign in to this hub.</p>
     }
     <form method="post" @formname="login" @onsubmit="SubmitAsync">
         <AntiforgeryToken />
@@ -22,7 +26,11 @@ else
             <input type="password" name="Password" required autofocus
                    autocomplete="@(_needsSetup ? "new-password" : "current-password")" />
         </label>
-        <button type="submit">@(_needsSetup ? "Create" : "Sign in")</button>
+        @if (_needsSetup)
+        {
+            <label>Type it again <input type="password" name="Repeat" required autocomplete="new-password" /></label>
+        }
+        <button type="submit">@(_needsSetup ? "Set password" : "Sign in")</button>
     </form>
 }
 </div>
@@ -30,6 +38,9 @@ else
 @code {
     [CascadingParameter] public HttpContext Http { get; set; } = default!;
     [SupplyParameterFromForm] public string? Password { get; set; }
+
+    [SupplyParameterFromForm] public string? Repeat { get; set; }
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
 
     private bool _needsSetup;
     private string? _error;
@@ -44,6 +55,11 @@ else
         if (_needsSetup)
         {
             if (!IsLocal) return;
+            if (password != Repeat)
+            {
+                _error = "The two passwords do not match.";
+                return;
+            }
             if (!Admin.Create(password))
             {
                 _error = $"Use at least {AdminStore.MinimumLength} characters.";
@@ -58,6 +74,7 @@ else
 
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "admin")], CookieAuthenticationDefaults.AuthenticationScheme);
         await Http.SignInAsync(new ClaimsPrincipal(identity));
-        Nav.NavigateTo("/");
+        // Back to the page that asked for the sign in. Only paths on this hub, never another site.
+        Nav.NavigateTo(ReturnUrl is ['/', not ('/' or '\\'), ..] ? ReturnUrl : "/");
     }
 }

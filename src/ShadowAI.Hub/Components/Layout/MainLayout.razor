@@ -1,9 +1,14 @@
 @inherits LayoutComponentBase
+@inject NavigationManager Nav
 
 <header class="topbar">
     <a class="brand" href="/">ShadowAI Hub</a>
     <AuthorizeView>
-        <nav><a href="/">Tools</a><a href="/devices">Devices</a></nav>
+        <nav aria-label="Main">
+            <a href="/" aria-current="@(Section is "" or "tools" ? "page" : null)">Tools</a>
+            <a href="/devices" aria-current="@(Section == "devices" ? "page" : null)">Devices</a>
+            <a href="/activity" aria-current="@(Section == "activity" ? "page" : null)">Activity</a>
+        </nav>
         <form method="post" action="/logout">
             <AntiforgeryToken />
             <button type="submit" class="secondary">Sign out</button>
@@ -11,3 +16,7 @@
     </AuthorizeView>
 </header>
 <main>@Body</main>
+
+@code {
+    private string Section => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '/')[0];
+}
