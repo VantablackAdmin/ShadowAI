@@ -5,6 +5,7 @@
 @inject NavigationManager Nav
 
 <PageTitle>@(Id == 0 ? "Add a tool" : "Edit tool")</PageTitle>
+<div class="panel">
 <h1>@(Id == 0 ? "Add a tool" : "Edit tool")</h1>
 
 @if (_missing)
@@ -20,6 +21,7 @@ else
     <form method="post" @formname="save" @onsubmit="Save">
         <AntiforgeryToken />
         <label>Name <input name="Input.Name" value="@Input!.Name" required /></label>
+        <div class="row">
         <label>Category
             <select name="Input.Category">
                 @foreach (var category in Categories.All)
@@ -36,10 +38,13 @@ else
                 }
             </select>
         </label>
+        </div>
         <label>Domains, one per line <textarea name="Input.Domains" rows="4">@Input.Domains</textarea></label>
         <label>Install signatures, one per line <textarea name="Input.Signatures" rows="3">@Input.Signatures</textarea></label>
-        <button type="submit">Save</button>
-        <a href="/">Cancel</a>
+        <div class="actions">
+            <button type="submit">Save</button>
+            <a class="button secondary" href="/">Cancel</a>
+        </div>
     </form>
 
     @if (Id != 0)
@@ -53,6 +58,7 @@ else
         </details>
     }
 }
+</div>
 
 @code {
     [Parameter] public long Id { get; set; }

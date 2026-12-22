@@ -1,11 +1,11 @@
 @inherits LayoutComponentBase
 
-<header>
-    <a href="/">ShadowAI Hub</a>
+<header class="topbar">
+    <a class="brand" href="/">ShadowAI Hub</a>
     <AuthorizeView>
         <form method="post" action="/logout">
             <AntiforgeryToken />
-            <button type="submit">Sign out</button>
+            <button type="submit" class="secondary">Sign out</button>
         </form>
     </AuthorizeView>
 </header>

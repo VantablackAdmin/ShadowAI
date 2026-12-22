@@ -3,20 +3,62 @@
 @inject ToolStore Store
 
 <PageTitle>AI tools</PageTitle>
-<h1>AI tools</h1>
-<p><a href="/tools/new">Add a tool</a></p>
+<div class="page-head">
+    <div>
+        <h1>AI tools</h1>
+        <p class="sub">Decide what is allowed. Detection and blocking are not running yet.</p>
+    </div>
+    <a class="button" href="/tools/new">Add a tool</a>
+</div>
 
-<table>
-    <thead><tr><th>Name</th><th>Category</th><th>Domains</th><th>Status</th></tr></thead>
-    <tbody>
-        @foreach (var tool in Store.All())
+<nav class="stats" aria-label="Filter by status">
+    <a href="/" aria-current="@(_filter is null ? "page" : null)"><strong>@_all.Count</strong>All tools</a>
+    @foreach (var status in Enum.GetValues<ToolStatus>())
+    {
+        <a href="/?status=@status" aria-current="@(_filter == status ? "page" : null)">
+            <strong>@_all.Count(t => t.Status == status)</strong>@Label(status)
+        </a>
+    }
+</nav>
+
+@if (_shown.Count == 0)
+{
+    <div class="tools empty">No tools here.</div>
+}
+else
+{
+    <ul class="tools">
+        @foreach (var tool in _shown)
         {
-            <tr>
-                <td><a href="/tools/@tool.Id">@tool.Name</a></td>
-                <td>@tool.Category</td>
-                <td>@string.Join(", ", tool.Domains)</td>
-                <td><span class="status @tool.Status.ToString().ToLowerInvariant()">@tool.Status</span></td>
-            </tr>
+            <li>
+                <a href="/tools/@tool.Id">
+                    <span><strong>@tool.Name</strong><small>@tool.Category</small></span>
+                    <span class="chips">
+                        @foreach (var domain in tool.Domains)
+                        {
+                            <span class="chip">@domain</span>
+                        }
+                    </span>
+                    <span class="badge @tool.Status.ToString().ToLowerInvariant()">@Label(tool.Status)</span>
+                </a>
+            </li>
         }
-    </tbody>
-</table>
+    </ul>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+
+    private List<AiTool> _all = [];
+    private List<AiTool> _shown = [];
+    private ToolStatus? _filter;
+
+    protected override void OnParametersSet()
+    {
+        _all = Store.All();
+        _filter = Enum.TryParse<ToolStatus>(Status, out var status) ? status : null;
+        _shown = _filter is null ? _all : _all.Where(t => t.Status == _filter).ToList();
+    }
+
+    private static string Label(ToolStatus status) => status == ToolStatus.Review ? "Needs review" : status.ToString();
+}
