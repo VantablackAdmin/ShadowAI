@@ -51,12 +51,15 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// Serves wwwroot straight from disk. MapStaticAssets sent browsers an empty stylesheet under a plain dotnet run.
+// no-cache makes the browser check for a newer file, so an update shows up after a restart.
+app.UseStaticFiles(new StaticFileOptions { OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
+
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 
-app.MapStaticAssets().AllowAnonymous();
 app.MapRazorComponents<App>();
 app.MapPost("/logout", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery) =>
 {
