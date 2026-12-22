@@ -6,7 +6,7 @@ namespace ShadowAI.Agent;
 public record Visit(string Tool, string Domain, string Browser, string User, DateTimeOffset Time);
 
 /// <summary>
-/// Finds visits to listed AI sites in browser history. Everything else in the history is ignored and never
+/// Finds visits to AI sites in browser history: ones the hub lists, and ones whose address looks like AI. Everything else in the history is ignored and never
 /// leaves the device. Private windows keep no history, so they are not seen.
 /// </summary>
 public class Visits(string workFolder)
@@ -56,7 +56,7 @@ public class Visits(string workFolder)
     private readonly Dictionary<string, DateTime> _unchanged = [];
 
     /// <summary>Visits since the last call. "last" keeps the newest visit time read from each history file.</summary>
-    public List<Visit> New(IEnumerable<Account> accounts, List<WatchedTool> tools, Dictionary<string, long> last, DateTimeOffset since)
+    public List<Visit> New(IEnumerable<Account> accounts, List<WatchedTool> tools, List<string>? notAi, Dictionary<string, long> last, DateTimeOffset since)
     {
         var found = new List<Visit>();
         foreach (var account in accounts)
@@ -66,7 +66,7 @@ public class Visits(string workFolder)
                 if (!Directory.Exists(root)) continue;
                 foreach (var file in Directory.EnumerateDirectories(root).Select(d => Path.Combine(d, browser.File)))
                 {
-                    try { found.AddRange(Read(file, browser, account.Name, tools, last, since)); }
+                    try { found.AddRange(Read(file, browser, account.Name, tools, notAi, last, since)); }
                     // Copied in the middle of a write, or locked. The next cycle tries again from the same point.
                     catch (Exception e) when (e is IOException or SqliteException or UnauthorizedAccessException) { }
                 }
@@ -77,7 +77,7 @@ public class Visits(string workFolder)
     /// <summary>Reads every history file again next time, changed or not.</summary>
     public void Forget() => _unchanged.Clear();
 
-    private List<Visit> Read(string path, Browser browser, string user, List<WatchedTool> tools, Dictionary<string, long> last, DateTimeOffset since)
+    private List<Visit> Read(string path, Browser browser, string user, List<WatchedTool> tools, List<string>? notAi, Dictionary<string, long> last, DateTimeOffset since)
     {
         // The user controls this file and the agent runs with full rights, so take plain files of a sane size only.
         var info = new FileInfo(path);
@@ -111,7 +111,7 @@ public class Visits(string workFolder)
                 while (row.Read())
                 {
                     newest = row.GetInt64(1);
-                    if (Match(row.GetString(0), tools) is var (tool, domain))
+                    if ((Match(row.GetString(0), tools) ?? Guess(row.GetString(0), notAi)) is var (tool, domain))
                         found.Add(new(tool, domain, browser.Name, user, browser.Firefox ? DateTimeOffset.UnixEpoch.AddMicroseconds(newest) : FromChrome(newest)));
                 }
             last[path] = newest;
@@ -139,6 +139,14 @@ public class Visits(string workFolder)
         return tools.SelectMany(t => t.Domains, (t, d) => ((string, string)?)(t.Name, d))
             .Where(x => host == x!.Value.Item2 || host.EndsWith("." + x.Value.Item2, StringComparison.Ordinal))
             .MaxBy(x => x!.Value.Item2.Length);
+    }
+
+    /// <summary>A site on no list whose address looks like AI. It goes by its domain until an admin names it.</summary>
+    public static (string Tool, string Domain)? Guess(string url, List<string>? notAi)
+    {
+        if (notAi is null || !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")) return null;
+        var host = uri.IdnHost.ToLowerInvariant();
+        return AiGuess.Domain(host) is { } domain && !notAi.Any(n => host == n || host.EndsWith("." + n, StringComparison.Ordinal)) ? (domain, domain) : null;
     }
 
     // Chrome counts microseconds from 1601, which is also where Windows file time starts.

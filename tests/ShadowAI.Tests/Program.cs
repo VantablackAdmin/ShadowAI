@@ -123,6 +123,27 @@ Check("Firefox entries someone removed are put back", putBack is ["Firefox polic
 File.WriteAllText(firefoxPath, "{ broken");
 Check("Firefox leaves a broken file alone and says so", Firefox("a.example") is not null && File.ReadAllText(firefoxPath) == "{ broken");
 
+Check("catalog is sound", Catalog.All.Count > 80 && Catalog.All.All(c => Categories.All.Contains(c.Category) && c.Domains.All(d => Domain.Normalize(d) == d) && c.Domains.Count + c.Processes.Count > 0)
+    && Catalog.All.SelectMany(c => c.Domains).GroupBy(d => d).All(g => g.Count() == 1) && Catalog.All.GroupBy(c => c.Name.ToLower()).All(g => g.Count() == 1));
+Check("AI addresses are spotted", AiGuess.Domain("app.newtool.ai") == "newtool.ai" && AiGuess.Domain("www.free-gpt.example") == "free-gpt.example" && AiGuess.Domain("ai.vendor.example") == "ai.vendor.example" && AiGuess.Domain("x.shop.com.ai") == "shop.com.ai");
+Check("ordinary addresses are not", new[] { "mail.example", "email.example", "paint.example", "egypt.example", "thai.example", "ai", "com.ai" }.All(h => AiGuess.Domain(h) is null));
+Check("guesses skip what was set aside", Visits.Guess("https://app.newtool.ai/", [])?.Tool == "newtool.ai" && Visits.Guess("https://app.newtool.ai/", ["newtool.ai"]) is null && Visits.Guess("https://app.newtool.ai/", null) is null);
+
+var finds = new ToolStore(Path.Combine(folder, "finds"));
+finds.Seed();
+Check("known tools are watched before they are listed", finds.Watched().Any(w => w.Name == "Midjourney") && finds.All().All(t => t.Name != "Midjourney"));
+Check("first use puts a known tool in review", finds.Discover("Midjourney") && finds.All().Single(t => t.Name == "Midjourney") is { Status: ToolStatus.Review, Found: Found.Known, Domains: ["midjourney.com"] });
+Check("so does a site that looks like AI", finds.Discover("newtool.ai") && finds.All().Single(t => t.Name == "newtool.ai").Found == Found.Guess);
+Check("a device cannot add anything else", !finds.Discover("bank.example") && !finds.Discover("Made up") && !finds.Discover(""));
+finds.Delete(finds.All().Single(t => t.Name == "Midjourney").Id);
+finds.Delete(finds.All().Single(t => t.Name == "newtool.ai").Id);
+Check("ignored tools stay away", !finds.Discover("Midjourney") && !finds.Discover("newtool.ai") && finds.Watched().All(w => w.Name != "Midjourney"));
+finds.WatchAgain(i => i.Name == "Midjourney");
+Check("until they are watched again", finds.Discover("Midjourney"));
+Check("or added by hand", finds.Save(new AiTool { Name = "New tool", Domains = ["newtool.ai"] }) is null && finds.AllIgnored().Count == 0);
+var kept = finds.All().Single(t => t.Name == "Midjourney"); kept.Status = ToolStatus.Approved; finds.Save(kept);
+Check("an edit keeps how it was found", finds.Find(kept.Id)!.Found == Found.Known);
+
 var logs = Path.Combine(folder, "logs");
 var at = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 new JsonFile<List<StoredEvent>>(Path.Combine(logs, "events.json")).Write([new("PC1", at, "ChatGPT", "troy", "Visited chatgpt.com in Firefox")]);

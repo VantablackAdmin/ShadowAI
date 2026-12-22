@@ -60,6 +60,7 @@ else
             <summary>Remove this tool</summary>
             <form method="post" @formname="delete" @onsubmit="Delete">
                 <AntiforgeryToken />
+                <p>Its sites open again, and it moves to Ignored under Tools, so it is not reported.</p>
                 <button type="submit" class="danger">Remove</button>
             </form>
         </details>

@@ -7,7 +7,7 @@
 <div class="head">
     <div>
         <h1>Tools</h1>
-        <p class="lead">A block reaches every online device within a minute or two. For one person only, set it under <a href="/users">Users</a>.</p>
+        <p class="lead">AI tools join Needs review on their own when someone uses one. A block reaches every online device within a minute or two. For one person only, set it under <a href="/users">Users</a>.</p>
     </div>
     <a class="button" href="/tools/new">Add a tool</a>
 </div>
@@ -23,6 +23,7 @@
             {
                 <article>
                     <a class="name" href="/tools/@tool.Id">@tool.Name</a>
+                    <FoundTag Tool="tool" />
                     <p class="sites">@(tool.Domains.Count > 0 ? string.Join(", ", tool.Domains) : "No websites listed")</p>
                     @if (_use.TryGetValue(tool.Name, out var use))
                     {
@@ -39,6 +40,22 @@
     }
 </div>
 
+@if (_ignored.Count > 0)
+{
+    <details class="panel pad ignored">
+        <summary>Ignored (@_ignored.Count)</summary>
+        <p class="help">These are not reported. Watch one again and it comes back the next time someone uses it.</p>
+        @foreach (var item in _ignored)
+        {
+            <form method="post" action="/tools/ignore">
+                <AntiforgeryToken />
+                <span>@item.Name</span>
+                <button type="submit" name="again" value="@item.Name" class="secondary" aria-label="@($"Watch {item.Name} again")">Watch again</button>
+            </form>
+        }
+    </details>
+}
+
 @code {
     private static readonly (ToolStatus, string)[] Lanes =
     [
@@ -47,12 +64,14 @@
         (ToolStatus.Blocked, "Websites do not open."),
     ];
 
+    private List<Ignored> _ignored = [];
     private List<AiTool> _tools = [];
     private Dictionary<string, (string Text, int People)> _use = [];
 
     protected override void OnInitialized()
     {
         _tools = Store.All();
+        _ignored = Store.AllIgnored();
         _use = ByTool(Devices.RecentEvents(int.MaxValue));
     }
 }

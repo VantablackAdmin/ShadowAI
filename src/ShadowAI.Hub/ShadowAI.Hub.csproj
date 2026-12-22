@@ -10,4 +10,9 @@
   <ItemGroup>
     <ProjectReference Include="../ShadowAI.Shared/ShadowAI.Shared.csproj" />
   </ItemGroup>
+  <!-- Known AI tools. Built in, so it is always there. -->
+  <ItemGroup>
+    <Content Remove="Data/catalog.json" />
+    <EmbeddedResource Include="Data/catalog.json" LogicalName="catalog.json" />
+  </ItemGroup>
 </Project>

@@ -18,7 +18,7 @@
     <section>
         @if (_waiting.Count == 0)
         {
-            <p class="blank">Nothing is waiting. New tools you add land here until you approve or block them. <a href="/tools">Open the board</a></p>
+            <p class="blank">Nothing is waiting. AI tools people start using show up here on their own. <a href="/tools">Open the board</a></p>
         }
         else
         {
@@ -29,6 +29,7 @@
                     <li>
                         <div class="grow">
                             <a class="name" href="/tools/@tool.Id">@tool.Name</a>
+                            <FoundTag Tool="tool" />
                             <p>@(_use.TryGetValue(tool.Name, out var use) ? use.Text : "Not seen in the last 30 days")</p>
                         </div>
                         <StatusButtons Tool="tool" Back="overview" />

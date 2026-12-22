@@ -14,6 +14,7 @@ Open http://localhost:5100 and set the admin password (12 characters or more).
 ## What works now
 
 - Overview of what needs a decision, and a board to move tools between Needs review, Approved and Blocked
+- Finds AI tools nobody listed, and puts them in Needs review
 - Windows and Linux agents: block Blocked tools' domains in Edge, Chrome and Firefox (and Chromium on Linux), report watched apps that are running
 - Devices page: download the agent, update it from the hub, see which devices are online, remove a device
 - Activity page: a log for each person with visits to listed AI sites and AI apps found running, exported as CSV
@@ -89,6 +90,21 @@ Firefox's own install folder. Snap or Flatpak browsers may not read these folder
 Firefox reads its policy only when it starts, so until a restart only the hosts file applies there. If the device cannot resolve the hub's computer
 name, set `AgentHost` to the hub's IP address and download again.
 
+## Finding new AI tools
+
+The first time someone uses an AI tool that is not on your list, it joins Needs review on its own.
+
+- **New** is one of about 100 tools in the built-in catalog, `src/ShadowAI.Hub/Data/catalog.json`. Add to that file
+  to know more of them. Agents pick it up from the hub, so they need no update.
+- **Looks like AI** is a site on no list whose address points to AI: it ends in `.ai`, or has a word such as `gpt`,
+  `llm`, `chatbot` or `copilot`. This is a guess and will sometimes be wrong.
+
+Press **Ignore** for anything that does not matter. Removing a tool does the same. Ignored ones are at the bottom
+of Tools, where you can watch them again.
+
+An AI tool with an ordinary name that is not in the catalog is not found, and neither are AI features inside
+other products, such as an assistant in an office suite.
+
 ## Update agents
 
 1. `git pull`, then run the `dotnet publish` line for each system you use.
@@ -134,7 +150,7 @@ Some antivirus programs warn when the hosts file changes.
 ## Website visits
 
 The agent reads browser history (Edge, Chrome, Brave, Chromium, Firefox) once a minute and reports only visits to
-sites on the tool list: the listed domain, the browser, the user and the time. Page addresses, other sites
+AI sites (your list, the catalog and addresses that look like AI): the domain, the browser, the user and the time. Page addresses, other sites
 and anything from before the agent was installed stay on the device. Visits synced from a person's other
 devices are skipped, except in Firefox, which does not mark them. Browsers keep no history for private windows or blocked pages, so those are not seen.
 

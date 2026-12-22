@@ -9,12 +9,18 @@ public static class Processes
     /// <summary>Watched tools that are running now, with the signed in user who runs each.</summary>
     public static IEnumerable<(string Tool, string Path, string User)> Running(IEnumerable<WatchedTool> watched)
     {
+        // One name can belong to several tools, and the list is long, so look at each process once.
+        var tools = watched.SelectMany(t => t.Processes, (t, name) => (Name: ProcessName(name), Tool: t.Name))
+            .ToLookup(x => x.Name, x => x.Tool, StringComparer.OrdinalIgnoreCase);
         var found = new HashSet<(string, string, string)>();
-        foreach (var tool in watched)
-            foreach (var name in tool.Processes)
-                foreach (var process in Process.GetProcessesByName(ProcessName(name)))
-                    using (process)
-                        found.Add((tool.Name, PathOf(process) ?? name, UserOf(process)));
+        foreach (var process in Process.GetProcesses())
+            using (process)
+            {
+                string name;
+                try { name = process.ProcessName; }
+                catch (InvalidOperationException) { continue; } // It exited while we looked.
+                foreach (var tool in tools[name]) found.Add((tool, PathOf(process) ?? name, UserOf(process)));
+            }
         return found;
     }
 

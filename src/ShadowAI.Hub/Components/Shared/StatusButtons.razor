@@ -6,6 +6,10 @@
     {
         <button type="submit" name="status" value="@status" class="move @status.ToString().ToLowerInvariant()" aria-label="@($"{status.Verb()} {Tool.Name}")">@status.Verb()</button>
     }
+    @if (Tool.Found != Found.None && Tool.Status == ToolStatus.Review)
+    {
+        <button type="submit" formaction="/tools/ignore" class="move" aria-label="@($"Ignore {Tool.Name}")">Ignore</button>
+    }
 </form>
 
 @code {

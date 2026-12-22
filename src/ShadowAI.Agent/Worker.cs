@@ -9,7 +9,7 @@ namespace ShadowAI.Agent;
 public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) : BackgroundService
 {
     // The same app and user is reported once an hour, not every cycle.
-    private readonly Dictionary<(string Details, string User), DateTimeOffset> _reported = [];
+    private readonly Dictionary<(string Tool, string Details, string User), DateTimeOffset> _reported = [];
     private readonly Visits _visits = new(file.Folder);
     private string? _problem;
     private string? _updateError;
@@ -90,6 +90,9 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
         response.EnsureSuccessStatusCode();
         _updateError = null; // Delivered.
         var policy = (await response.Content.ReadFromJsonAsync<Policy>(stop))!;
+        // Something an admin set aside is watched again, so report it at once and not an hour after the last time.
+        foreach (var name in (state.LastPolicy?.NotAi ?? []).Except(policy.NotAi ?? []))
+            foreach (var key in _reported.Keys.Where(k => k.Tool == name).ToList()) _reported.Remove(key);
         state.LastPolicy = policy;
         file.Save(state);
         Enforce(policy);
@@ -98,15 +101,15 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
         var now = DateTimeOffset.UtcNow;
         var running = Processes.Running(policy.Watched)
             .Select(p => new AgentEvent(now, p.Tool, p.User, $"Running: {p.Path}"));
-        var visited = _visits.New(accounts, policy.Watched, state.LastVisit, state.Joined)
+        var visited = _visits.New(accounts, policy.Watched, policy.NotAi, state.LastVisit, state.Joined)
             .Select(v => new AgentEvent(v.Time, v.Tool, v.User, $"Visited {v.Domain} in {v.Browser}"));
 
         // One report an hour for the same thing, not one for every page.
         var events = new List<AgentEvent>();
         foreach (var e in running.Concat(visited))
         {
-            if (_reported.TryGetValue((e.Details, e.User), out var last) && e.Time - last < TimeSpan.FromHours(1)) continue;
-            _reported[(e.Details, e.User)] = e.Time;
+            if (_reported.TryGetValue((e.Tool, e.Details, e.User), out var last) && e.Time - last < TimeSpan.FromHours(1)) continue;
+            _reported[(e.Tool, e.Details, e.User)] = e.Time;
             events.Add(e);
         }
 
@@ -120,7 +123,7 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             catch
             {
                 // Not delivered, so forget it was reported. LastVisit is not saved yet either.
-                foreach (var e in events) _reported.Remove((e.Details, e.User));
+                foreach (var e in events) _reported.Remove((e.Tool, e.Details, e.User));
                 _visits.Forget();
                 throw;
             }

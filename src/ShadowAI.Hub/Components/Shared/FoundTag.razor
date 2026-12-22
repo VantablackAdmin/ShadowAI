@@ -1,0 +1,8 @@
+@if (Tool.Status == ToolStatus.Review && Tool.Found != Found.None)
+{
+    <span class="tag found">@(Tool.Found == Found.Known ? "New" : "Looks like AI")</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public AiTool Tool { get; set; } = default!;
+}

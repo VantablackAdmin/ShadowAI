@@ -95,6 +95,18 @@ app.UseAntiforgery();
 
 app.MapRazorComponents<App>();
 app.MapAgentApi();
+app.MapPost("/tools/ignore", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, ToolStore tools, UserStore users) =>
+{
+    if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
+    var form = await ctx.Request.ReadFormAsync();
+    if (long.TryParse(form["id"], out var id))
+    {
+        tools.Delete(id);
+        users.ForgetTool(id);
+    }
+    if (form["again"].ToString() is { Length: > 0 } name) tools.WatchAgain(i => i.Name == name);
+    return Results.Redirect(form["back"] == "overview" ? "/" : "/tools");
+}).RequireAuthorization();
 app.MapPost("/tools/status", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, ToolStore tools) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();

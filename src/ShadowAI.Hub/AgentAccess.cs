@@ -102,14 +102,14 @@ public class AgentAccess
         return buffer.ToArray();
     }
 
-    public static Policy PolicyFor(List<AiTool> tools, List<HubUser> users)
+    public static Policy PolicyFor(List<AiTool> tools, List<HubUser> users, List<WatchedTool>? watched = null)
     {
         List<string> Domains(Func<AiTool, bool> blocked) => tools.Where(blocked).SelectMany(t => t.Domains).Order().ToList();
 
         var everyone = Domains(t => t.Status == ToolStatus.Blocked);
         var perUser = users.ToDictionary(u => u.Name, u => Domains(u.Blocks));
         return new(everyone,
-            tools.Select(t => new WatchedTool(t.Name, t.Signatures, t.Domains)).ToList(),
+            watched ?? tools.Select(t => new WatchedTool(t.Name, t.Signatures, t.Domains)).ToList(),
             // Lists per user only where someone differs. One list for the device is the stronger block.
             perUser.Values.All(list => list.SequenceEqual(everyone)) ? null : perUser);
     }

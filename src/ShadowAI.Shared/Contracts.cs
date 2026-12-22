@@ -15,8 +15,9 @@ public record CheckIn(List<string> Users, string? Problem, string? Os = null, st
 /// <summary>
 /// BlockedDomains is the list for everyone. UserBlocks holds each user's full list, and is null
 /// when nobody on the device has a rule of their own. UpdateTo is the build to move to, when an admin asked for it.
+/// NotAi holds names and sites an admin set aside. When it is null the agent does not look for sites that only seem to be AI.
 /// </summary>
-public record Policy(List<string> BlockedDomains, List<WatchedTool> Watched, Dictionary<string, List<string>>? UserBlocks = null, string? UpdateTo = null);
+public record Policy(List<string> BlockedDomains, List<WatchedTool> Watched, Dictionary<string, List<string>>? UserBlocks = null, string? UpdateTo = null, List<string>? NotAi = null);
 
 public record WatchedTool(string Name, List<string> Processes, List<string> Domains);
 

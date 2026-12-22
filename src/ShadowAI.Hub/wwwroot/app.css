@@ -28,6 +28,7 @@ h2 { margin: 2.5rem 0 .75rem; font-size: 1.15rem; font-weight: 700; }
 main { width: 100%; max-width: 76rem; padding: 2.5rem 2.5rem 5rem; }
 main > p + p, main > .panel + p { margin-top: .75rem; }
 
+section > .panel + p { margin-top: .75rem; }
 .head { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; justify-content: space-between; margin-bottom: 1.5rem; }
 .lead { max-width: 42rem; margin: .5rem 0 1.25rem; color: var(--muted); }
 .head .lead { margin-bottom: 0; }
@@ -148,3 +149,9 @@ details > p strong { color: var(--ink); }
 .bar { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: center; justify-content: space-between; margin-bottom: 1.25rem; padding: .8rem 1.1rem; border-left: 4px solid var(--lilac); border-radius: 0 8px 8px 0; background: rgb(201 176 255 / .12); }
 .list .button, .list form .secondary { padding: .4rem .8rem; font-size: .9rem; }
 input[type=date] { min-height: 2.85rem; }
+.found { --tone: var(--lilac); }
+.move:not(.approved, .blocked, .review) { --tone: var(--muted); }
+.ignored { margin-top: 1.5rem; }
+.ignored .help { margin: .75rem 0; }
+.ignored form { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: .5rem 0; border-top: 1px solid var(--line); color: var(--ink); }
+.ignored button { padding: .35rem .8rem; font-size: .875rem; }

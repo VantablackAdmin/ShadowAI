@@ -12,11 +12,16 @@ public static class StatusText
 
 public static class Categories
 {
-    public static readonly string[] All = ["Chat", "Coding assistant", "Image generation", "API", "Local model", "Other"];
+    public static readonly string[] All = ["Chat", "Coding assistant", "Image generation", "Video and audio", "Writing", "Meeting notes", "API", "Local model", "Other"];
 }
+
+/// <summary>Known came from the catalog, Guess only looks like AI, and None was added by hand.</summary>
+public enum Found { None, Known, Guess }
 
 public class AiTool
 {
+    /// <summary>How it got on the list, when an agent found it.</summary>
+    public Found Found { get; set; }
     public long Id { get; set; }
     public string Name { get; set; } = "";
     public string Category { get; set; } = "Chat";

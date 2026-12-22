@@ -21,7 +21,8 @@ public static class AgentApi
         {
             if (Device(ctx, devices) is not { } device) return Results.Unauthorized();
             var update = devices.CheckIn(device.Id, checkIn, access.BuildFor);
-            return Results.Ok(AgentAccess.PolicyFor(tools.All(), users.Seen(device.Id, checkIn.Users ?? [])) with { UpdateTo = update });
+            return Results.Ok(AgentAccess.PolicyFor(tools.All(), users.Seen(device.Id, checkIn.Users ?? []), tools.Watched())
+                with { UpdateTo = update, NotAi = [.. tools.AllIgnored().SelectMany(i => i.Domains.Append(i.Name)).Distinct()] });
         });
 
         api.MapGet("/update", (HttpContext ctx, DeviceStore devices, AgentAccess access) =>
@@ -35,6 +36,8 @@ public static class AgentApi
         api.MapPost("/events", (List<AgentEvent> events, HttpContext ctx, DeviceStore devices, ToolStore tools, UserStore users) =>
         {
             if (Device(ctx, devices) is not { } device) return Results.Unauthorized();
+            // A tool nobody listed yet joins the list here, before its first report is stored.
+            events = [.. events.Where(e => e.Tool == AgentEvents.PutBack || tools.Discover(e.Tool ?? ""))];
             var list = tools.All();
             var people = users.All();
             devices.AddEvents(device, events, e =>
