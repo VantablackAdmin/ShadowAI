@@ -1,10 +1,14 @@
 using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using ShadowAI.Hub;
 using ShadowAI.Hub.Components;
 using ShadowAI.Hub.Data;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Your own settings. Git ignores this file.
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true);
 
 var directory = builder.Configuration["DataDirectory"];
 if (string.IsNullOrWhiteSpace(directory))
@@ -12,6 +16,19 @@ if (string.IsNullOrWhiteSpace(directory))
 
 builder.Services.AddSingleton(new ToolStore(directory));
 builder.Services.AddSingleton(new AdminStore(directory));
+builder.Services.AddSingleton(new DeviceStore(directory));
+
+var agents = new AgentAccess(builder.Configuration, builder.Environment.ContentRootPath, directory);
+builder.Services.AddSingleton(agents);
+var adminPort = builder.Configuration.GetValue("AdminPort", 5100);
+builder.WebHost.ConfigureKestrel(kestrel =>
+{
+    // The admin pages stay on this computer. Only the agent port faces the network.
+    kestrel.ListenLocalhost(adminPort);
+    if (agents.Port > 0) kestrel.ListenAnyIP(agents.Port, listen => listen.UseHttps(agents.Certificate!));
+    kestrel.Limits.MaxRequestBodySize = 256 * 1024;
+});
+
 builder.Services.AddRazorComponents();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthorization();
@@ -28,7 +45,7 @@ builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.StartsWithSegments("/login")
+        HttpMethods.IsPost(ctx.Request.Method) && (ctx.Request.Path.StartsWithSegments("/login") || ctx.Request.Path.StartsWithSegments("/api/agent/enroll"))
             ? RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) })
@@ -37,6 +54,17 @@ builder.Services.AddRateLimiter(o =>
 
 var app = builder.Build();
 app.Services.GetRequiredService<ToolStore>().Seed();
+
+// The network port answers agents and nothing else.
+app.Use(async (ctx, next) =>
+{
+    if (agents.Port > 0 && ctx.Connection.LocalPort == agents.Port && !ctx.Request.Path.StartsWithSegments("/api/agent"))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next();
+});
 
 // Other machines must use HTTPS, so the password never crosses the network in clear text.
 app.Use(async (ctx, next) =>
@@ -61,6 +89,7 @@ app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapRazorComponents<App>();
+app.MapAgentApi();
 app.MapPost("/logout", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();

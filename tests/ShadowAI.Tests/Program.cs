@@ -1,5 +1,8 @@
 using ShadowAI.Hub.Data;
 using ShadowAI.Hub.Models;
+using ShadowAI.Agent;
+using ShadowAI.Hub;
+using ShadowAI.Shared;
 
 var folder = Directory.CreateTempSubdirectory("shadowai-test-").FullName;
 var failed = 0;
@@ -38,6 +41,34 @@ Check("short password refused", !admin.Create("short"));
 Check("password set", admin.Create("correct horse battery"));
 Check("password cannot be replaced by setup", !admin.Create("another long password"));
 Check("verify", admin.Verify("correct horse battery") && !admin.Verify("wrong password here"));
+
+var devices = new DeviceStore(folder);
+var token = devices.CreateToken(TimeSpan.FromHours(1));
+Check("bad token refused", devices.Enroll(new("nope", "m1", "PC1")).Response is null);
+Check("expired token refused", devices.Enroll(new(devices.CreateToken(TimeSpan.FromSeconds(-1)), "m1", "PC1")).Response is null);
+var first = devices.Enroll(new(token, "m1", "PC1")).Response!;
+Check("device key works", devices.Authenticate(first.DeviceId, first.DeviceKey) is not null);
+Check("wrong key refused", devices.Authenticate(first.DeviceId, "bad") is null);
+var again = devices.Enroll(new(token, "m1", "PC1")).Response!;
+Check("reinstall keeps the slot", again.DeviceId == first.DeviceId && devices.All().Count == 1);
+for (var i = 2; i <= 5; i++) devices.Enroll(new(token, "m" + i, "PC" + i));
+Check("sixth device refused", devices.Enroll(new(token, "m6", "PC6")).Response is null);
+devices.Remove(first.DeviceId);
+Check("removed device loses access", devices.Authenticate(again.DeviceId, again.DeviceKey) is null);
+Check("removing frees a slot", devices.Enroll(new(token, "m6", "PC6")).Response is not null);
+
+var policy = AgentAccess.PolicyFor(
+[
+    new AiTool { Name = "A", Status = ToolStatus.Blocked, Domains = ["a.example"] },
+    new AiTool { Name = "B", Status = ToolStatus.Review, Domains = ["b.example"], Signatures = ["b"] },
+]);
+Check("only blocked domains are sent", policy.BlockedDomains is ["a.example"] && policy.Watched is [{ Name: "B", Blocked: false }]);
+
+var existing = new Dictionary<string, string> { ["1"] = "set-by-gpo.example", ["2"] = "old.example" };
+var (entries, added) = Blocklist.Merge(existing, ["old.example"], ["new.example", "set-by-gpo.example"]);
+Check("keeps other entries, swaps its own",
+    entries.Count == 2 && entries["1"] == "set-by-gpo.example" && entries["2"] == "new.example" && added is ["new.example"]);
+Check("unblocking removes only its own", Blocklist.Merge(entries, added, []).Entries is { Count: 1 } left && left["1"] == "set-by-gpo.example");
 
 Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "All passed." : $"{failed} failed.");

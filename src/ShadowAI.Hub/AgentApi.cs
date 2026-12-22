@@ -1,0 +1,41 @@
+using Microsoft.AspNetCore.Antiforgery;
+using ShadowAI.Hub.Data;
+using ShadowAI.Shared;
+
+namespace ShadowAI.Hub;
+
+public static class AgentApi
+{
+    public static void MapAgentApi(this WebApplication app)
+    {
+        // Agents sign in with a token or a device key, not a cookie, so no antiforgery token here.
+        var api = app.MapGroup("/api/agent").DisableAntiforgery();
+
+        api.MapPost("/enroll", (EnrollRequest request, DeviceStore devices) =>
+        {
+            var (response, error) = devices.Enroll(request);
+            return response is null ? Results.Text(error, statusCode: 403) : Results.Ok(response);
+        });
+
+        api.MapGet("/policy", (HttpContext ctx, DeviceStore devices, ToolStore tools) =>
+            Device(ctx, devices) is null ? Results.Unauthorized() : Results.Ok(AgentAccess.PolicyFor(tools.All())));
+
+        api.MapPost("/events", (List<AgentEvent> events, HttpContext ctx, DeviceStore devices) =>
+        {
+            if (Device(ctx, devices) is not { } device) return Results.Unauthorized();
+            devices.AddEvents(device, events);
+            return Results.Ok();
+        });
+
+        app.MapPost("/devices/package", async (HttpContext ctx, IAntiforgery antiforgery, AgentAccess access, DeviceStore devices) =>
+        {
+            if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
+            if (access.Port == 0 || !access.Built) return Results.Redirect("/devices");
+            var token = devices.CreateToken(TimeSpan.FromHours(24));
+            return Results.File(access.Package(token), "application/zip", "ShadowAI-Agent.zip");
+        }).RequireAuthorization();
+    }
+
+    private static Device? Device(HttpContext ctx, DeviceStore devices) =>
+        devices.Authenticate(ctx.Request.Headers[AgentHeaders.DeviceId], ctx.Request.Headers[AgentHeaders.DeviceKey]);
+}

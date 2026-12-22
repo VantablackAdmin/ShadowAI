@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/ShadowAI.Hub/ShadowAI.Hub.csproj" />
+    <ProjectReference Include="../../src/ShadowAI.Agent/ShadowAI.Agent.csproj" />
   </ItemGroup>
 </Project>

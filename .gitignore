@@ -2,3 +2,4 @@ bin/
 obj/
 hub-data/
 appsettings.Local.json
+agent-build/

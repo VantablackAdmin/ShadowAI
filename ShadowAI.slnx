@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="src/ShadowAI.Agent/ShadowAI.Agent.csproj" />
   <Project Path="src/ShadowAI.Hub/ShadowAI.Hub.csproj" />
+  <Project Path="src/ShadowAI.Shared/ShadowAI.Shared.csproj" />
   <Project Path="tests/ShadowAI.Tests/ShadowAI.Tests.csproj" />
 </Solution>

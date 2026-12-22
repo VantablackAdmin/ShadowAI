@@ -1,0 +1,75 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using ShadowAI.Hub.Data;
+using ShadowAI.Hub.Models;
+using ShadowAI.Shared;
+
+namespace ShadowAI.Hub;
+
+/// <summary>Settings and files for agent connections.</summary>
+public class AgentAccess
+{
+    public const string Program = "ShadowAI.Agent.exe";
+
+    public AgentAccess(IConfiguration config, string contentRoot, string dataDirectory)
+    {
+        Port = config.GetValue("AgentPort", 0);
+        Host = config["AgentHost"] is { Length: > 0 } host ? host : Environment.MachineName;
+        BuildDirectory = config["AgentDirectory"] is { Length: > 0 } dir
+            ? dir : Path.GetFullPath(Path.Combine(contentRoot, "..", "..", "agent-build"));
+        if (Port > 0) Certificate = LoadOrCreate(Path.Combine(dataDirectory, "hub-cert.pfx"), Host);
+    }
+
+    /// <summary>0 means agents cannot connect.</summary>
+    public int Port { get; }
+    public string Host { get; }
+    public string BuildDirectory { get; }
+    public X509Certificate2? Certificate { get; }
+
+    public bool Built => File.Exists(Path.Combine(BuildDirectory, Program));
+
+    /// <summary>The built agent, its install scripts, and the settings that point it at this hub.</summary>
+    public byte[] Package(string token)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var file in Directory.EnumerateFiles(BuildDirectory))
+                if (!file.EndsWith(".pdb") && Path.GetFileName(file) != "agent.json")
+                    zip.CreateEntryFromFile(file, Path.GetFileName(file));
+
+            using var writer = new StreamWriter(zip.CreateEntry("agent.json").Open());
+            writer.Write(JsonSerializer.Serialize(new
+            {
+                HubUrl = $"https://{Host}:{Port}",
+                CertificateHash = Certificate!.GetCertHashString(HashAlgorithmName.SHA256),
+                EnrollmentToken = token,
+            }));
+        }
+        return buffer.ToArray();
+    }
+
+    public static Policy PolicyFor(IEnumerable<AiTool> tools) => new(
+        tools.Where(t => t.Status == ToolStatus.Blocked).SelectMany(t => t.Domains).Order().ToList(),
+        tools.Where(t => t.Signatures.Count > 0)
+             .Select(t => new WatchedTool(t.Name, t.Status == ToolStatus.Blocked, t.Signatures)).ToList());
+
+    // Self-signed. Agents accept only this certificate, by its hash, so no certificate authority is needed.
+    private static X509Certificate2 LoadOrCreate(string path, string host)
+    {
+        if (!File.Exists(path))
+        {
+            using var key = RSA.Create(3072);
+            var request = new CertificateRequest($"CN={host}", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var names = new SubjectAlternativeNameBuilder();
+            names.AddDnsName(host);
+            request.CertificateExtensions.Add(names.Build());
+            using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(5));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx));
+        }
+        return X509CertificateLoader.LoadPkcs12FromFile(path, null);
+    }
+}

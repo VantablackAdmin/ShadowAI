@@ -1,0 +1,90 @@
+@page "/devices"
+@attribute [Authorize]
+@inject DeviceStore Store
+@inject ShadowAI.Hub.AgentAccess Access
+@inject NavigationManager Nav
+
+<PageTitle>Devices</PageTitle>
+<div class="page-head">
+    <div>
+        <h1>Devices</h1>
+        <p class="sub">@_devices.Count of @DeviceStore.FreeLimit free devices in use.</p>
+    </div>
+    @if (Access.Port > 0 && Access.Built)
+    {
+        <form method="post" action="/devices/package">
+            <AntiforgeryToken />
+            <button type="submit">Download agent for Windows</button>
+        </form>
+    }
+</div>
+
+@if (Access.Port == 0)
+{
+    <section class="card"><h2>Agent connections are off</h2>
+        <p>Create <code>appsettings.Local.json</code> in <code>src/ShadowAI.Hub</code> with the line below, then restart the hub.</p>
+        <pre>{ "AgentPort": 5443 }</pre>
+    </section>
+}
+else if (!Access.Built)
+{
+    <section class="card"><h2>Build the agent once</h2>
+        <p>Run this in the ShadowAI folder, then reload this page.</p>
+        <pre>dotnet publish src/ShadowAI.Agent -c Release -r win-x64 --self-contained -o agent-build</pre>
+    </section>
+}
+else
+{
+    <p class="sub note">Agents connect to https://@Access.Host:@Access.Port. A download works for 24 hours.</p>
+}
+
+@if (_devices.Count > 0)
+{
+    <ul class="tools rows">
+        @foreach (var device in _devices)
+        {
+            <li>
+                <span><strong>@device.Name</strong><small>Last seen @device.LastSeen.ToLocalTime().ToString("g")</small></span>
+                <form method="post" @formname="@($"remove-{device.Id}")" @onsubmit="() => Remove(device.Id)">
+                    <AntiforgeryToken />
+                    <button type="submit" class="danger">Remove</button>
+                </form>
+            </li>
+        }
+    </ul>
+}
+
+<h2 class="section">Recent activity</h2>
+@if (_events.Count == 0)
+{
+    <div class="tools empty">Nothing reported yet.</div>
+}
+else
+{
+    <ul class="tools rows">
+        @foreach (var e in _events)
+        {
+            <li>
+                <span><strong>@e.Tool</strong><small>@e.Details</small></span>
+                <small>@e.User on @e.Device, @e.Time.ToLocalTime().ToString("g")</small>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<Device> _devices = [];
+    private List<StoredEvent> _events = [];
+
+    protected override void OnInitialized()
+    {
+        _devices = Store.All();
+        _events = Store.RecentEvents(50);
+    }
+
+    private void Remove(string id)
+    {
+        Store.Remove(id);
+        Nav.NavigateTo("/devices");
+    }
+}
