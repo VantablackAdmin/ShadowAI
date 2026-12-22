@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using ShadowAI.Hub;
 using ShadowAI.Hub.Components;
 using ShadowAI.Hub.Data;
+using ShadowAI.Hub.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -37,6 +38,8 @@ builder.Services.AddSingleton(new ToolStore(directory));
 builder.Services.AddSingleton(new AdminStore(directory));
 builder.Services.AddSingleton(new DeviceStore(directory));
 builder.Services.AddSingleton(new UserStore(directory));
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton(s => new AuditLog(directory, s.GetRequiredService<IHttpContextAccessor>()));
 
 var agents = new AgentAccess(builder.Configuration, builder.Environment.ContentRootPath, directory);
 builder.Services.AddSingleton(agents);
@@ -110,16 +113,16 @@ app.UseAntiforgery();
 
 app.MapRazorComponents<App>();
 app.MapAgentApi();
-app.MapPost("/backup/download", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Backup backups) =>
+app.MapPost("/backup/download", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Backup backups, AuditLog audit) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
     var form = await ctx.Request.ReadFormAsync();
     var passphrase = form["passphrase"].ToString();
-    return passphrase.Length < Backup.MinimumLength || passphrase != form["repeat"]
-        ? Results.Redirect("/backup?result=passphrase")
-        : Results.File(backups.Encrypted(passphrase), "application/octet-stream", $"shadowai-{DateTime.Now:yyyy-MM-dd}.saibak");
+    if (passphrase.Length < Backup.MinimumLength || passphrase != form["repeat"]) return Results.Redirect("/backup?result=passphrase");
+    audit.Add("Downloaded a backup");
+    return Results.File(backups.Encrypted(passphrase), "application/octet-stream", $"shadowai-{DateTime.Now:yyyy-MM-dd}.saibak");
 }).RequireAuthorization();
-app.MapPost("/backup/restore", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Backup backups, IHostApplicationLifetime life) =>
+app.MapPost("/backup/restore", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Backup backups, IHostApplicationLifetime life, AuditLog audit) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
     var form = await ctx.Request.ReadFormAsync();
@@ -128,34 +131,42 @@ app.MapPost("/backup/restore", async (HttpContext ctx, Microsoft.AspNetCore.Anti
     await upload.CopyToAsync(buffer);
     if (backups.PrepareRestore(buffer.ToArray(), form["passphrase"].ToString()) is { } problem)
         return Results.Redirect("/backup?result=" + (problem.StartsWith("Wrong") ? "wrong" : "bad"));
+    audit.Add($"Restored a backup, {upload.FileName}");
     if (!Microsoft.Extensions.Hosting.Systemd.SystemdHelpers.IsSystemdService()) return Results.Redirect("/backup?result=restart");
     // systemd starts it again within seconds, and the restore goes in then.
     ctx.Response.OnCompleted(() => { life.StopApplication(); return Task.CompletedTask; });
     return Results.Content("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content='12;url=/login'><title>Restoring</title><p>Restoring the backup. The sign in page opens in a few seconds.", "text/html");
 }).RequireAuthorization().WithMetadata(new RequestSizeLimitAttribute(120_000_000));
-app.MapPost("/tools/ignore", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, ToolStore tools, UserStore users) =>
+app.MapPost("/tools/ignore", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, ToolStore tools, UserStore users, AuditLog audit) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
     var form = await ctx.Request.ReadFormAsync();
-    if (long.TryParse(form["id"], out var id))
+    if (long.TryParse(form["id"], out var id) && tools.Find(id) is { } tool)
     {
+        audit.Add($"Ignored {tool.Name}");
         tools.Delete(id);
         users.ForgetTool(id);
     }
-    if (form["again"].ToString() is { Length: > 0 } name) tools.WatchAgain(i => i.Name == name);
+    if (form["again"].ToString() is { Length: > 0 } name)
+    {
+        tools.WatchAgain(i => i.Name == name);
+        audit.Add($"Set {name} to be watched again");
+    }
     return Results.Redirect(form["back"] == "overview" ? "/" : "/tools");
 }).RequireAuthorization();
-app.MapPost("/tools/status", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, ToolStore tools) =>
+app.MapPost("/tools/status", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, ToolStore tools, AuditLog audit) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
     var form = await ctx.Request.ReadFormAsync();
-    if (long.TryParse(form["id"], out var id) && Enum.TryParse<ShadowAI.Hub.Models.ToolStatus>(form["status"], out var status) && Enum.IsDefined(status))
-        tools.SetStatus(id, status);
+    if (long.TryParse(form["id"], out var id) && Enum.TryParse<ToolStatus>(form["status"], out var status) && Enum.IsDefined(status)
+        && tools.SetStatus(id, status) is { } tool)
+        audit.Add($"Set {tool.Name} to {status.Label()}");
     return Results.Redirect(form["back"] == "overview" ? "/" : "/tools");
 }).RequireAuthorization();
-app.MapPost("/logout", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery) =>
+app.MapPost("/logout", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, AuditLog audit) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
+    if (ctx.User.Identity?.IsAuthenticated == true) audit.Add("Signed out");
     await Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions.SignOutAsync(ctx);
     return Results.Redirect("/login");
 });

@@ -35,12 +35,13 @@ Stop a hub you started with `dotnet run` first. A Windows service is not made ye
 - Windows and Linux agents: block Blocked tools' domains in Edge, Chrome and Firefox (and Chromium on Linux), report watched apps that are running
 - Devices page: download the agent, update it from the hub, see which devices are online, remove a device
 - Activity page: a log for each person with visits to listed AI sites and AI apps found running, exported as CSV
+- Admin log: who approved, blocked, exported or removed what, exported as CSV
 - Users page: block or allow a tool for one person (Windows)
 - 5 device limit
 - Daily backups, an encrypted copy to keep elsewhere, and restore
 - Admin sign in
 
-Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses.
+Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), other browsers, blocking installs, DNS log import, departments, licenses.
 
 ## Connect agents
 
@@ -122,6 +123,20 @@ of Tools, where you can watch them again.
 
 An AI tool with an ordinary name that is not in the catalog is not found, and neither are AI features inside
 other products, such as an assistant in an office suite.
+
+Command line tools that run inside Node or Python, such as Codex, Gemini CLI or Aider, are found by the script or
+package folder they start from. The agent reads the command line on the device to find that script and sends only
+the script's path. The rest can hold prompts and keys, so it is never kept or sent. `packages` in the catalog
+lists the npm and Python packages.
+
+## Admin log
+
+Activity has an **Admin log** with sign ins, failed sign ins, every change to a tool, rule or device, opened and
+exported logs, agent downloads, backups and restores. Opening the same person's log is noted once an hour. There
+is one admin account, so it shows the address a person came from and not their name.
+
+It is `audit.jsonl` in the data folder. The hub only adds to it, and a restore keeps the entries of both. Someone
+who can open that folder can still change the file, so export it regularly if you need it as evidence.
 
 ## Update agents
 

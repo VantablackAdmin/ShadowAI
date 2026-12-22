@@ -1,6 +1,7 @@
 @page "/activity/person"
 @attribute [Authorize]
 @inject DeviceStore Store
+@inject AuditLog Audit
 
 <PageTitle>@_cluster.Title</PageTitle>
 <p><a href="/activity">All people</a></p>
@@ -58,6 +59,7 @@ else
         var name = Name ?? "";
         _cluster = Cluster.From(Store.RecentEvents(int.MaxValue)).FirstOrDefault(c => c.Person.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? new(name, []);
         _total = _cluster.Events.Count;
+        if (_total > 0) Audit.AddView($"Opened the log of {(name.Length == 0 ? "device reports" : name)}");
         _shown = Export.Between(_cluster.Events, From, To).ToList();
     }
 }

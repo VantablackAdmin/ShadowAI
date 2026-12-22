@@ -3,6 +3,7 @@
 @attribute [Authorize]
 @inject ToolStore Store
 @inject UserStore Users
+@inject AuditLog Audit
 @inject NavigationManager Nav
 
 <PageTitle>@(Id == 0 ? "Add a tool" : "Edit tool")</PageTitle>
@@ -97,7 +98,8 @@ else
 
     private void Save()
     {
-        _error = Store.Save(new AiTool
+        var before = Id == 0 ? null : Store.Find(Id);
+        var tool = new AiTool
         {
             Id = Id,
             Name = Input!.Name ?? "",
@@ -105,12 +107,29 @@ else
             Status = Input.Status,
             Domains = Lines(Input.Domains),
             Signatures = Lines(Input.Signatures),
-        });
-        if (_error is null) Nav.NavigateTo("/tools");
+        };
+        _error = Store.Save(tool);
+        if (_error is not null) return;
+        var changes = Changes(before, Store.Find(tool.Id)!);
+        if (changes.Length > 0) Audit.Add(changes);
+        Nav.NavigateTo("/tools");
+    }
+
+    private static string Changes(AiTool? old, AiTool now)
+    {
+        if (old is null) return $"Added {now.Name} as {now.Status.Label()}";
+        var parts = new List<string>();
+        if (old.Name != now.Name) parts.Add($"name to {now.Name}");
+        if (old.Status != now.Status) parts.Add($"status to {now.Status.Label()}");
+        if (old.Category != now.Category) parts.Add($"category to {now.Category}");
+        if (!old.Domains.SequenceEqual(now.Domains)) parts.Add($"websites to {(now.Domains.Count == 0 ? "none" : string.Join(", ", now.Domains))}");
+        if (!old.Signatures.SequenceEqual(now.Signatures)) parts.Add($"apps to {(now.Signatures.Count == 0 ? "none" : string.Join(", ", now.Signatures))}");
+        return parts.Count == 0 ? "" : $"Changed {old.Name}: {string.Join("; ", parts)}";
     }
 
     private void Delete()
     {
+        if (Store.Find(Id) is { } tool) Audit.Add($"Removed {tool.Name}");
         Store.Delete(Id);
         Users.ForgetTool(Id);
         Nav.NavigateTo("/tools");

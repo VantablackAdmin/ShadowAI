@@ -3,7 +3,7 @@ using ShadowAI.Shared;
 
 namespace ShadowAI.Hub.Data;
 
-public record CatalogEntry(string Name, string Category, List<string> Domains, List<string> Processes);
+public record CatalogEntry(string Name, string Category, List<string> Domains, List<string> Processes, List<string> Packages);
 
 /// <summary>AI tools the hub knows about. One joins the tool list the first time someone uses it.</summary>
 public static class Catalog

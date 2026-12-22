@@ -18,7 +18,7 @@ public class Backup(string data, string folder)
     private const int Rounds = 600_000;
     private static readonly byte[] Magic = "SHADOWAI1"u8.ToArray();
     private static readonly string[] Files =
-        ["admin.json", "devices.json", "events.jsonl", "hub-cert.pfx", "ignored.json", "tokens.json", "tools.json", "users.json"];
+        ["admin.json", AuditLog.FileName, "devices.json", "events.jsonl", "hub-cert.pfx", "ignored.json", "tokens.json", "tools.json", "users.json"];
 
     public string Folder => folder;
     /// <summary>Why the last automatic backup failed, if it did.</summary>
@@ -145,6 +145,11 @@ public class Backup(string data, string folder)
         foreach (var name in Files)
         {
             var place = Path.Combine(data, name);
+            if (name == AuditLog.FileName)
+            {
+                if (File.Exists(Path.Combine(staged, name))) AuditLog.Merge(Path.Combine(staged, name), place);
+                continue;
+            }
             if (File.Exists(place)) File.Move(place, Path.Combine(before, name));
             if (File.Exists(Path.Combine(staged, name))) File.Move(Path.Combine(staged, name), place);
         }

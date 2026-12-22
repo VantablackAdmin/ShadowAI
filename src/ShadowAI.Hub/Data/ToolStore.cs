@@ -71,14 +71,16 @@ public class ToolStore(string directory)
         }
     }
 
-    public void SetStatus(long id, ToolStatus status)
+    /// <summary>Returns the tool, or null when it is gone or already has that status.</summary>
+    public AiTool? SetStatus(long id, ToolStatus status)
     {
         lock (_gate)
         {
             var tools = _file.Read() ?? [];
-            if (tools.FirstOrDefault(t => t.Id == id) is not { } tool) return;
+            if (tools.FirstOrDefault(t => t.Id == id) is not { } tool || tool.Status == status) return null;
             tool.Status = status;
             _file.Write(tools);
+            return tool;
         }
     }
 
@@ -123,10 +125,14 @@ public class ToolStore(string directory)
         var apps = tools.SelectMany(t => t.Signatures).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return
         [
-            .. tools.Select(t => new WatchedTool(t.Name, t.Signatures, t.Domains)),
+            // A tool someone renamed still shares a site with its catalog entry.
+            .. tools.Select(t => new WatchedTool(t.Name, t.Signatures, t.Domains,
+                Catalog.All.FirstOrDefault(c => c.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase) || c.Domains.Intersect(t.Domains).Any())?.Packages)),
             .. Catalog.All.Where(c => !names.Contains(c.Name))
-                .Select(c => new WatchedTool(c.Name, [.. c.Processes.Where(p => !apps.Contains(p))], [.. c.Domains.Where(d => !taken.Contains(d))]))
-                .Where(w => w.Processes.Count + w.Domains.Count > 0),
+                .Select(c => new WatchedTool(c.Name, [.. c.Processes.Where(p => !apps.Contains(p))], [.. c.Domains.Where(d => !taken.Contains(d))],
+                    // The same goes here: with its site on another tool, the packages are already watched there.
+                    c.Domains.Any(taken.Contains) ? [] : c.Packages))
+                .Where(w => w.Processes.Count + w.Domains.Count + w.Packages!.Count > 0),
         ];
     }
 

@@ -1,30 +1,59 @@
 @page "/activity"
 @attribute [Authorize]
 @inject DeviceStore Store
+@inject AuditLog Audit
 
 <PageTitle>Activity</PageTitle>
 <div class="head">
     <div>
         <h1>Activity</h1>
-        <p class="lead">Each person gets a log of their own the first time AI use shows up. Visits and apps are listed once an hour. Private windows are not seen.</p>
+        @if (_admin)
+        {
+            <p class="lead">What was done in this hub, and when. Entries cannot be edited or removed here.</p>
+        }
+        else
+        {
+            <p class="lead">Each person gets a log of their own the first time AI use shows up. Visits and apps are listed once an hour. Private windows are not seen.</p>
+        }
     </div>
-    @if (_all.Count > 0)
+    @if (_admin)
+    {
+        <a class="button secondary" href="/activity/admin/export">Export admin log</a>
+    }
+    else if (_all.Count > 0)
     {
         <a class="button secondary" href="/activity/export">Export everyone</a>
     }
 </div>
 
-@if (_all.Count == 0)
+<nav class="tabs" aria-label="View">
+    <a href="/activity" aria-current="@(_timeline || _admin ? null : "page")">By person</a>
+    <a href="/activity?view=timeline" aria-current="@(_timeline ? "page" : null)">Timeline</a>
+    <a href="/activity?view=admin" aria-current="@(_admin ? "page" : null)">Admin log</a>
+</nav>
+
+@if (_admin)
 {
-    <p class="blank">Nothing reported yet. Visits to the sites on your tool list show up within a minute or two.</p>
+    <ul class="list panel">
+        @foreach (var entry in _entries.Take(Limit))
+        {
+            <li>
+                <p class="grow act">@entry.Action</p>
+                <p class="end">@entry.Who@(entry.From.Length > 0 ? $", from {entry.From}" : "")<br />@When(entry.Time)</p>
+            </li>
+        }
+    </ul>
+    @if (_entries.Count > Limit)
+    {
+        <p>Showing the latest @Limit of @_entries.Count. The export holds all of them.</p>
+    }
+}
+else if (_all.Count == 0)
+{
+    <p class="blank">Nothing reported yet. Visits to AI sites show up within a minute or two.</p>
 }
 else
 {
-    <nav class="tabs" aria-label="View">
-        <a href="/activity" aria-current="@(_timeline ? null : "page")">By person</a>
-        <a href="/activity?view=timeline" aria-current="@(_timeline ? "page" : null)">Timeline</a>
-    </nav>
-
     @if (!_timeline)
     {
         <ul class="list panel">
@@ -71,11 +100,15 @@ else
 
     private List<StoredEvent> _all = [];
     private List<StoredEvent> _shown = [];
+    private List<AuditEntry> _entries = [];
     private bool _timeline;
+    private bool _admin;
 
     protected override void OnParametersSet()
     {
         _all = Store.RecentEvents(int.MaxValue);
+        _admin = View == "admin";
+        if (_admin) _entries = Audit.All();
         _timeline = View == "timeline" || !string.IsNullOrEmpty(Tool);
         _shown = _all.Where(e => string.IsNullOrEmpty(Tool) || e.Tool == Tool).Take(Limit).ToList();
     }

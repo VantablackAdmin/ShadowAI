@@ -27,7 +27,7 @@ public static class Export
     }
 
     // Names and paths come from the devices. Excel runs a cell that starts like a formula, so a quote mark goes first.
-    private static string Cell(string value)
+    public static string Cell(string value)
     {
         if (value.Length > 0 && "=+-@\t\r".Contains(value[0])) value = "'" + value;
         return value.AsSpan().ContainsAny(",\"\r\n") ? $"\"{value.Replace("\"", "\"\"")}\"" : value;

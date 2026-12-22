@@ -19,7 +19,8 @@ public record CheckIn(List<string> Users, string? Problem, string? Os = null, st
 /// </summary>
 public record Policy(List<string> BlockedDomains, List<WatchedTool> Watched, Dictionary<string, List<string>>? UserBlocks = null, string? UpdateTo = null, List<string>? NotAi = null);
 
-public record WatchedTool(string Name, List<string> Processes, List<string> Domains);
+/// <summary>Packages are npm packages and Python modules, for tools that run inside Node or Python.</summary>
+public record WatchedTool(string Name, List<string> Processes, List<string> Domains, List<string>? Packages = null);
 
 public record AgentEvent(DateTimeOffset Time, string Tool, string User, string Details);
 

@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inject DeviceStore Store
 @inject UserStore Users
+@inject AuditLog Audit
 @inject ShadowAI.Hub.AgentAccess Access
 @inject NavigationManager Nav
 
@@ -135,12 +136,15 @@
 
     private void Update(Func<Device, bool> which)
     {
+        var names = _behind.Where(which).Select(d => d.Name).ToList();
+        if (names.Count > 0) Audit.Add($"Started an agent update on {string.Join(", ", names)}");
         Store.StartUpdate(d => which(d) && Access.CanUpdate(d));
         Nav.NavigateTo("/devices");
     }
 
     private void Remove(string id)
     {
+        if (_devices.FirstOrDefault(d => d.Id == id) is { } device) Audit.Add($"Removed the device {device.Name}");
         Store.Remove(id);
         Users.ForgetDevice(id);
         Nav.NavigateTo("/devices");

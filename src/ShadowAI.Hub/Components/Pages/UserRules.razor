@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inject UserStore Store
 @inject ToolStore Tools
+@inject AuditLog Audit
 @inject NavigationManager Nav
 
 <PageTitle>@(_user?.Name ?? "User")</PageTitle>
@@ -56,6 +57,9 @@ else
         foreach (var tool in _tools)
             if (Choice?.GetValueOrDefault(tool.Id.ToString()) is "block" or "allow")
                 rules[tool.Id] = Choice[tool.Id.ToString()] == "block";
+        var changes = _tools.Where(t => (_user!.Rules.TryGetValue(t.Id, out var was) ? was : (bool?)null) != (rules.TryGetValue(t.Id, out var now) ? now : (bool?)null))
+            .Select(t => $"{t.Name} {(rules.TryGetValue(t.Id, out var blocked) ? blocked ? "blocked" : "allowed" : "same as everyone")}").ToList();
+        if (changes.Count > 0) Audit.Add($"Changed rules for {_user!.Name}: {string.Join(", ", changes)}");
         Store.SetRules(_user!.Name, rules);
         Nav.NavigateTo("/users");
     }

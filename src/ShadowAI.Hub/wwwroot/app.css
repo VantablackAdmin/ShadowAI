@@ -179,3 +179,5 @@ pre { margin: .6rem 0; padding: .75rem 1rem; border-radius: 8px; font-size: .85r
     .rule span { padding: .3rem .5rem; font-size: .8rem; }
     .pad { padding: 1.1rem; }
 }
+.list .act { font-size: .95rem; color: var(--cream); }
+@media (max-width: 48rem) { .tabs { gap: 1rem; } .tabs a { font-size: .78rem; letter-spacing: .02em; } }

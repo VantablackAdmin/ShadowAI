@@ -10,16 +10,27 @@ public static class Processes
     public static IEnumerable<(string Tool, string Path, string User)> Running(IEnumerable<WatchedTool> watched)
     {
         // One name can belong to several tools, and the list is long, so look at each process once.
-        var tools = watched.SelectMany(t => t.Processes, (t, name) => (Name: ProcessName(name), Tool: t.Name))
+        var list = watched.ToList();
+        var tools = list.SelectMany(t => t.Processes, (t, name) => (Name: ProcessName(name), Tool: t.Name))
             .ToLookup(x => x.Name, x => x.Tool, StringComparer.OrdinalIgnoreCase);
+        var packaged = list.Where(t => t.Packages is { Count: > 0 }).ToList();
         var found = new HashSet<(string, string, string)>();
         foreach (var process in Process.GetProcesses())
             using (process)
             {
                 string name;
-                try { name = process.ProcessName; }
+                try { name = ProcessName(process.ProcessName); }
                 catch (InvalidOperationException) { continue; } // It exited while we looked.
-                foreach (var tool in tools[name]) found.Add((tool, PathOf(process) ?? name, UserOf(process)));
+                var path = ProgramOf(process) ?? name;
+
+                // Node and Python run other people's programs, so the script says what this is.
+                if (Launch.IsRunner(path) && Launch.Script(Launch.Arguments(process.Id)) is { } script)
+                {
+                    path = script;
+                    name = Launch.Command(script);
+                }
+                var matches = tools[name].Concat(packaged.Where(t => Launch.InPackage(path, t.Packages!)).Select(t => t.Name)).Distinct().ToList();
+                foreach (var tool in matches) found.Add((tool, path, UserOf(process)));
             }
         return found;
     }
@@ -29,10 +40,11 @@ public static class Processes
         name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
 
     // The path tells apart apps that share a name, such as Claude Code and the Claude desktop app.
-    private static string? PathOf(Process process)
+    private static string? ProgramOf(Process process)
     {
-        try { return process.MainModule?.FileName; }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+        try { return OperatingSystem.IsWindows() ? process.MainModule?.FileName : new FileInfo($"/proc/{process.Id}/exe").LinkTarget; }
+        // It exited, it is closed to us, or it belongs to the system itself.
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static string UserOf(Process process)

@@ -123,7 +123,7 @@ Check("Firefox entries someone removed are put back", putBack is ["Firefox polic
 File.WriteAllText(firefoxPath, "{ broken");
 Check("Firefox leaves a broken file alone and says so", Firefox("a.example") is not null && File.ReadAllText(firefoxPath) == "{ broken");
 
-Check("catalog is sound", Catalog.All.Count > 80 && Catalog.All.All(c => Categories.All.Contains(c.Category) && c.Domains.All(d => Domain.Normalize(d) == d) && c.Domains.Count + c.Processes.Count > 0)
+Check("catalog is sound", Catalog.All.Count > 80 && Catalog.All.All(c => Categories.All.Contains(c.Category) && c.Domains.All(d => Domain.Normalize(d) == d) && c.Domains.Count + c.Processes.Count + c.Packages.Count > 0)
     && Catalog.All.SelectMany(c => c.Domains).GroupBy(d => d).All(g => g.Count() == 1) && Catalog.All.GroupBy(c => c.Name.ToLower()).All(g => g.Count() == 1));
 Check("AI addresses are spotted", AiGuess.Domain("app.newtool.ai") == "newtool.ai" && AiGuess.Domain("www.free-gpt.example") == "free-gpt.example" && AiGuess.Domain("ai.vendor.example") == "ai.vendor.example" && AiGuess.Domain("x.shop.com.ai") == "shop.com.ai");
 Check("ordinary addresses are not", new[] { "mail.example", "email.example", "paint.example", "egypt.example", "thai.example", "ai", "com.ai" }.All(h => AiGuess.Domain(h) is null));
@@ -170,6 +170,27 @@ using (var evil = new MemoryStream())
     using (var z = new System.IO.Compression.ZipArchive(evil, System.IO.Compression.ZipArchiveMode.Create, true)) foreach (var n in new[] { "admin.json", "tools.json", "../evil.json" }) using (var w = new StreamWriter(z.CreateEntry(n).Open())) w.Write("{}");
     Check("a backup with a strange path is refused", backup.PrepareRestore(evil.ToArray(), "") is not null);
 }
+
+Check("runners are known", new[] { "/usr/bin/node", "python3.12", @"C:\py\python.exe", "bun" }.All(Launch.IsRunner) && !new[] { "/usr/bin/nodemon", "pythonista", "claude" }.Any(Launch.IsRunner));
+Check("the script is found past options", Launch.Script(["node", "--no-warnings", "-r", "x.js", "/a/codex.js", "secret prompt"]) == "/a/codex.js" && Launch.Script(["python3", "-m", "aider.main", "--key", "k"]) == "aider" && Launch.Script(["bun", "run", "x.ts"]) == "x.ts");
+Check("inline code has no script", Launch.Script(["node", "-e", "require('aider')"]) is null && Launch.Script(["python3", "-c", "import aider"]) is null && Launch.Script(["node"]) is null);
+Check("packages match by folder", Launch.InPackage("/usr/lib/node_modules/@openai/codex/bin/codex.js", ["@openai/codex"]) && Launch.InPackage(@"C:\Users\a\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.js", ["@openai/codex"]) && Launch.InPackage("aider", ["aider"]));
+Check("lookalike packages do not", !Launch.InPackage("/x/node_modules/@openai/codex-other/a.js", ["@openai/codex"]) && !Launch.InPackage("/home/a/aider/notes.py", ["aider"]));
+Check("commands lose their ending", Launch.Command("/usr/local/bin/aider") == "aider" && Launch.Command(@"C:\x\aider.py") == "aider");
+Check("packages follow a renamed tool", finds.Save(new AiTool { Name = "Our Claude", Domains = ["api.anthropic.com"], Id = finds.All().Single(t => t.Name == "Claude Code").Id }) is null
+    && finds.Watched().Count(w => w.Packages?.Contains("@anthropic-ai/claude-code") == true) == 1 && finds.Watched().Single(w => w.Name == "Our Claude").Packages!.Count == 1);
+
+var auditFolder = Path.Combine(folder, "audit");
+var audit = new AuditLog(auditFolder);
+audit.Add("Set ChatGPT to Blocked"); audit.AddView("Opened the log of sally"); audit.AddView("Opened the log of sally");
+Check("admin log keeps actions and holds repeat views", audit.All() is [{ Action: "Opened the log of sally" }, { Action: "Set ChatGPT to Blocked", Who: "admin" }]);
+File.AppendAllText(Path.Combine(auditFolder, AuditLog.FileName), "{\"Time\":\"cut");
+new AuditLog(auditFolder).Add("After a crash");
+Check("a cut off line costs nothing else", new AuditLog(auditFolder).All() is { Count: 3 } entries2 && entries2[0].Action == "After a crash");
+var older = Path.Combine(folder, "older.jsonl"); File.Copy(Path.Combine(auditFolder, AuditLog.FileName), older);
+new AuditLog(auditFolder).Add("Done after the backup");
+AuditLog.Merge(older, Path.Combine(auditFolder, AuditLog.FileName));
+Check("a restore keeps both admin logs", new AuditLog(auditFolder).All() is { Count: 4 } both && both[0].Action == "Done after the backup");
 
 var logs = Path.Combine(folder, "logs");
 var at = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);

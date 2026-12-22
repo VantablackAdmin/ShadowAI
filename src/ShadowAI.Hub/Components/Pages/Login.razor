@@ -1,5 +1,6 @@
 @page "/login"
 @inject AdminStore Admin
+@inject AuditLog Audit
 @inject NavigationManager Nav
 
 <PageTitle>Sign in</PageTitle>
@@ -70,10 +71,12 @@ else
         else if (!Admin.Verify(password))
         {
             _error = "Wrong password.";
+            Audit.Add("Failed to sign in, wrong password", "unknown");
             return;
         }
 
         var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "admin")], CookieAuthenticationDefaults.AuthenticationScheme);
+        Audit.Add(_needsSetup ? "Set the admin password and signed in" : "Signed in", "admin");
         await Http.SignInAsync(new ClaimsPrincipal(identity));
         // Back to the page that asked for the sign in. Only paths on this hub, never another site.
         Nav.NavigateTo(ReturnUrl is ['/', not ('/' or '\\'), ..] ? ReturnUrl : "/");
