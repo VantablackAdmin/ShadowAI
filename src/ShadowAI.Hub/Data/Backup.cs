@@ -154,6 +154,8 @@ public class Backup(string data, string folder)
             if (File.Exists(Path.Combine(staged, name))) File.Move(Path.Combine(staged, name), place);
         }
         Directory.Delete(staged, true);
+        // Ends every session, so people sign in with the password from the backup.
+        if (Directory.Exists(Path.Combine(data, "keys"))) Directory.Delete(Path.Combine(data, "keys"), true);
     }
 }
 
