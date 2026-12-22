@@ -1,0 +1,61 @@
+@page "/login"
+@inject AdminStore Admin
+@inject NavigationManager Nav
+
+<PageTitle>Sign in</PageTitle>
+<h1>@(_needsSetup ? "Set the admin password" : "Sign in")</h1>
+
+@if (_needsSetup && !IsLocal)
+{
+    <p>Open the hub on the computer it runs on to set the first password.</p>
+}
+else
+{
+    @if (_error is not null)
+    {
+        <p class="error">@_error</p>
+    }
+    <form method="post" @formname="login" @onsubmit="SubmitAsync">
+        <AntiforgeryToken />
+        <label>Password
+            <input type="password" name="Password" required autofocus
+                   autocomplete="@(_needsSetup ? "new-password" : "current-password")" />
+        </label>
+        <button type="submit">@(_needsSetup ? "Create" : "Sign in")</button>
+    </form>
+}
+
+@code {
+    [CascadingParameter] public HttpContext Http { get; set; } = default!;
+    [SupplyParameterFromForm] public string? Password { get; set; }
+
+    private bool _needsSetup;
+    private string? _error;
+
+    private bool IsLocal => Http.Connection.RemoteIpAddress is { } ip && System.Net.IPAddress.IsLoopback(ip);
+
+    protected override void OnInitialized() => _needsSetup = !Admin.IsSetUp;
+
+    private async Task SubmitAsync()
+    {
+        var password = Password ?? "";
+        if (_needsSetup)
+        {
+            if (!IsLocal) return;
+            if (!Admin.Create(password))
+            {
+                _error = $"Use at least {AdminStore.MinimumLength} characters.";
+                return;
+            }
+        }
+        else if (!Admin.Verify(password))
+        {
+            _error = "Wrong password.";
+            return;
+        }
+
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "admin")], CookieAuthenticationDefaults.AuthenticationScheme);
+        await Http.SignInAsync(new ClaimsPrincipal(identity));
+        Nav.NavigateTo("/");
+    }
+}

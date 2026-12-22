@@ -1,0 +1,22 @@
+@page "/"
+@attribute [Authorize]
+@inject ToolStore Store
+
+<PageTitle>AI tools</PageTitle>
+<h1>AI tools</h1>
+<p><a href="/tools/new">Add a tool</a></p>
+
+<table>
+    <thead><tr><th>Name</th><th>Category</th><th>Domains</th><th>Status</th></tr></thead>
+    <tbody>
+        @foreach (var tool in Store.All())
+        {
+            <tr>
+                <td><a href="/tools/@tool.Id">@tool.Name</a></td>
+                <td>@tool.Category</td>
+                <td>@string.Join(", ", tool.Domains)</td>
+                <td><span class="status @tool.Status.ToString().ToLowerInvariant()">@tool.Status</span></td>
+            </tr>
+        }
+    </tbody>
+</table>

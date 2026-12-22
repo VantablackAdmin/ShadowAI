@@ -1,0 +1,113 @@
+@page "/tools/new"
+@page "/tools/{Id:long}"
+@attribute [Authorize]
+@inject ToolStore Store
+@inject NavigationManager Nav
+
+<PageTitle>@(Id == 0 ? "Add a tool" : "Edit tool")</PageTitle>
+<h1>@(Id == 0 ? "Add a tool" : "Edit tool")</h1>
+
+@if (_missing)
+{
+    <p>That tool no longer exists. <a href="/">Back to the list</a></p>
+}
+else
+{
+    @if (_error is not null)
+    {
+        <p class="error">@_error</p>
+    }
+    <form method="post" @formname="save" @onsubmit="Save">
+        <AntiforgeryToken />
+        <label>Name <input name="Input.Name" value="@Input!.Name" required /></label>
+        <label>Category
+            <select name="Input.Category">
+                @foreach (var category in Categories.All)
+                {
+                    <option selected="@(category == Input.Category)">@category</option>
+                }
+            </select>
+        </label>
+        <label>Status
+            <select name="Input.Status">
+                @foreach (var status in Enum.GetValues<ToolStatus>())
+                {
+                    <option selected="@(status == Input.Status)">@status</option>
+                }
+            </select>
+        </label>
+        <label>Domains, one per line <textarea name="Input.Domains" rows="4">@Input.Domains</textarea></label>
+        <label>Install signatures, one per line <textarea name="Input.Signatures" rows="3">@Input.Signatures</textarea></label>
+        <button type="submit">Save</button>
+        <a href="/">Cancel</a>
+    </form>
+
+    @if (Id != 0)
+    {
+        <details>
+            <summary>Remove this tool</summary>
+            <form method="post" @formname="delete" @onsubmit="Delete">
+                <AntiforgeryToken />
+                <button type="submit" class="danger">Remove</button>
+            </form>
+        </details>
+    }
+}
+
+@code {
+    [Parameter] public long Id { get; set; }
+    [SupplyParameterFromForm(FormName = "save")] public Form? Input { get; set; }
+
+    private bool _missing;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        var tool = Id == 0 ? new AiTool() : Store.Find(Id);
+        if (tool is null)
+        {
+            _missing = true;
+            return;
+        }
+        Input ??= new Form
+        {
+            Name = tool.Name,
+            Category = tool.Category,
+            Status = tool.Status,
+            Domains = string.Join('\n', tool.Domains),
+            Signatures = string.Join('\n', tool.Signatures),
+        };
+    }
+
+    private void Save()
+    {
+        _error = Store.Save(new AiTool
+        {
+            Id = Id,
+            Name = Input!.Name ?? "",
+            Category = Input.Category ?? "",
+            Status = Input.Status,
+            Domains = Lines(Input.Domains),
+            Signatures = Lines(Input.Signatures),
+        });
+        if (_error is null) Nav.NavigateTo("/");
+    }
+
+    private void Delete()
+    {
+        Store.Delete(Id);
+        Nav.NavigateTo("/");
+    }
+
+    private static List<string> Lines(string? text) =>
+        [.. (text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+
+    public class Form
+    {
+        public string? Name { get; set; }
+        public string? Category { get; set; }
+        public ToolStatus Status { get; set; }
+        public string? Domains { get; set; }
+        public string? Signatures { get; set; }
+    }
+}

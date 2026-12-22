@@ -1,0 +1,4 @@
+bin/
+obj/
+hub-data/
+appsettings.Local.json
