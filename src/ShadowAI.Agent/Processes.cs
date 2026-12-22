@@ -20,7 +20,7 @@ public static class Processes
 
     private static string UserOf(Process process)
     {
-        if (!OperatingSystem.IsWindows()) return Environment.UserName;
+        if (!OperatingSystem.IsWindows()) return LinuxUser(process.Id);
         try
         {
             // 5 asks Windows for the user name of the session.
@@ -29,6 +29,20 @@ public static class Processes
             finally { WTSFreeMemory(buffer); }
         }
         catch (InvalidOperationException) { return ""; } // It exited while we looked.
+    }
+
+    // The agent runs as root, so ask the kernel who owns the process.
+    private static string LinuxUser(int pid)
+    {
+        try
+        {
+            var uid = File.ReadLines($"/proc/{pid}/status").First(l => l.StartsWith("Uid:"))
+                .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[1];
+            var account = File.ReadLines("/etc/passwd").Select(l => l.Split(':')).FirstOrDefault(f => f.Length > 2 && f[2] == uid);
+            // Directory accounts are not in passwd, so fall back to the number.
+            return account?[0] ?? $"uid {uid}";
+        }
+        catch (IOException) { return ""; } // It exited while we looked.
     }
 
     [DllImport("wtsapi32.dll", EntryPoint = "WTSQuerySessionInformationW", SetLastError = true)]

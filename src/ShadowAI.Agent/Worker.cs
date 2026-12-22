@@ -104,6 +104,7 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
             if (key?.GetValue("MachineGuid") is string id) return id;
         }
+        if (File.Exists("/etc/machine-id")) return File.ReadAllText("/etc/machine-id").Trim();
         return Environment.MachineName;
     }
 }

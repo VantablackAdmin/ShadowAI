@@ -14,7 +14,7 @@ Open http://localhost:5100 and set the admin password (12 characters or more).
 ## What works now
 
 - AI tool list with Review, Approved and Blocked
-- Windows agent: blocks Blocked tools' domains in Edge and Chrome, reports watched apps that are running
+- Windows and Linux agents: block Blocked tools' domains in Edge and Chrome (and Chromium on Linux), report watched apps that are running
 - Devices page: download the agent, see activity, remove a device
 - 5 device limit
 - Admin sign in
@@ -49,6 +49,29 @@ Then delete the download. To remove: `powershell -ExecutionPolicy Bypass -File "
 Agents find the hub by its computer name. Set `AgentHost` in `appsettings.Local.json` to use another name.
 The exe is not code signed yet, so Windows or antivirus may warn about it.
 
+## Linux devices
+
+Build once, in the repo folder, then download **for Linux** from Devices:
+
+    dotnet publish src/ShadowAI.Agent -c Release -r linux-x64 --self-contained -o agent-build-linux
+
+Needs a 64-bit Intel or AMD machine with systemd. On the device:
+
+    unzip ShadowAI-Agent-Linux.zip -d shadowai-agent
+    sudo sh shadowai-agent/install.sh
+
+| Task | Command |
+| --- | --- |
+| Status | `systemctl status shadowai-agent` |
+| Logs | `journalctl -u shadowai-agent` |
+| Stop, start | `sudo systemctl stop shadowai-agent`, `sudo systemctl start shadowai-agent` |
+| Remove | `sudo sh /opt/shadowai-agent/uninstall.sh` |
+
+The agent writes `shadowai.json` into each browser's managed policy folder. If another policy file
+also sets `URLBlocklist`, the browser uses only one of the two lists. Firefox is not covered, and
+Snap or Flatpak browsers may not read these folders. If the device cannot resolve the hub's computer
+name, set `AgentHost` to the hub's IP address and download again.
+
 ## Network
 
 The admin pages listen on localhost only. The agent port answers agents and nothing else, over HTTPS.
@@ -70,4 +93,3 @@ To reset the password, stop the hub and delete `admin.json`.
 3. Block app installs (AppLocker or App Control)
 4. Code signing and agent updates
 5. Signed license file
-6. Linux agent

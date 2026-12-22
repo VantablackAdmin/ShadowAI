@@ -30,9 +30,11 @@ public static class AgentApi
         app.MapPost("/devices/package", async (HttpContext ctx, IAntiforgery antiforgery, AgentAccess access, DeviceStore devices) =>
         {
             if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
-            if (access.Port == 0 || !access.Built) return Results.Redirect("/devices");
+            var linux = ctx.Request.Query["os"] == "linux";
+            if (access.Port == 0 || !(linux ? access.LinuxBuilt : access.Built)) return Results.Redirect("/devices");
             var token = devices.CreateToken(TimeSpan.FromHours(24));
-            return Results.File(access.Package(token), "application/zip", "ShadowAI-Agent.zip");
+            return Results.File(access.Package(token, linux), "application/zip",
+                linux ? "ShadowAI-Agent-Linux.zip" : "ShadowAI-Agent.zip");
         }).RequireAuthorization();
     }
 

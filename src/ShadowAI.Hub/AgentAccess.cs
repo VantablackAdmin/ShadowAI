@@ -11,14 +11,13 @@ namespace ShadowAI.Hub;
 /// <summary>Settings and files for agent connections.</summary>
 public class AgentAccess
 {
-    public const string Program = "ShadowAI.Agent.exe";
-
     public AgentAccess(IConfiguration config, string contentRoot, string dataDirectory)
     {
         Port = config.GetValue("AgentPort", 0);
         Host = config["AgentHost"] is { Length: > 0 } host ? host : Environment.MachineName;
         BuildDirectory = config["AgentDirectory"] is { Length: > 0 } dir
             ? dir : Path.GetFullPath(Path.Combine(contentRoot, "..", "..", "agent-build"));
+        LinuxBuildDirectory = BuildDirectory.TrimEnd('/', '\\') + "-linux";
         if (Port > 0) Certificate = LoadOrCreate(Path.Combine(dataDirectory, "hub-cert.pfx"), Host);
     }
 
@@ -28,16 +27,19 @@ public class AgentAccess
     public string BuildDirectory { get; }
     public X509Certificate2? Certificate { get; }
 
-    public bool Built => File.Exists(Path.Combine(BuildDirectory, Program));
+    public string LinuxBuildDirectory { get; }
+
+    public bool Built => File.Exists(Path.Combine(BuildDirectory, "ShadowAI.Agent.exe"));
+    public bool LinuxBuilt => File.Exists(Path.Combine(LinuxBuildDirectory, "ShadowAI.Agent"));
 
     /// <summary>The built agent, its install scripts, and the settings that point it at this hub.</summary>
-    public byte[] Package(string token)
+    public byte[] Package(string token, bool linux)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
-            foreach (var file in Directory.EnumerateFiles(BuildDirectory))
-                if (!file.EndsWith(".pdb") && Path.GetFileName(file) != "agent.json")
+            foreach (var file in Directory.EnumerateFiles(linux ? LinuxBuildDirectory : BuildDirectory))
+                if (!file.EndsWith(".pdb") && !file.EndsWith(".dbg") && Path.GetFileName(file) != "agent.json")
                     zip.CreateEntryFromFile(file, Path.GetFileName(file));
 
             using var writer = new StreamWriter(zip.CreateEntry("agent.json").Open());

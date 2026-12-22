@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Microsoft.Win32;
 
 namespace ShadowAI.Agent;
@@ -35,10 +36,43 @@ public static class Blocklist
 
     public static void Apply(List<string> domains, StateFile file)
     {
+        if (OperatingSystem.IsLinux()) WriteLinux(domains, LinuxFolders);
         if (!OperatingSystem.IsWindows()) return;
         var state = file.Load();
         foreach (var path in Keys) Write(path, domains, state);
         file.Save(state);
+    }
+
+    // Where Chrome, Chromium (two package layouts) and Edge look for managed policy.
+    private static readonly string[] LinuxFolders =
+    [
+        "/etc/opt/chrome/policies/managed",
+        "/etc/chromium/policies/managed",
+        "/etc/chromium-browser/policies/managed",
+        "/etc/opt/edge/policies/managed",
+    ];
+
+    /// <summary>
+    /// Linux browsers read JSON files from a folder. The agent owns one file in each and touches no other.
+    /// </summary>
+    public static void WriteLinux(List<string> domains, IEnumerable<string> folders)
+    {
+        foreach (var folder in folders)
+        {
+            var path = Path.Combine(folder, "shadowai.json");
+            if (domains.Count == 0)
+            {
+                if (File.Exists(path)) File.Delete(path);
+                continue;
+            }
+            var json = JsonSerializer.Serialize(new Dictionary<string, List<string>> { ["URLBlocklist"] = domains });
+            if (File.Exists(path) && File.ReadAllText(path) == json) continue;
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(path, json);
+            // The browser runs as the user, so it must be able to read this.
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        }
     }
 
     [SupportedOSPlatform("windows")]

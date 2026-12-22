@@ -6,10 +6,15 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ShadowAI.Shared/ShadowAI.Shared.csproj" />
-    <None Include="scripts/*.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.*" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.*" />
+  </ItemGroup>
+  <!-- Each download carries only its own install scripts. -->
+  <ItemGroup>
+    <None Include="scripts/*.ps1" Condition="!$(RuntimeIdentifier.StartsWith('linux'))" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
+    <None Include="scripts/*.sh" Condition="$(RuntimeIdentifier.StartsWith('linux'))" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
   <!-- One exe, so the download stays small and tidy. -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">

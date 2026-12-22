@@ -70,6 +70,13 @@ Check("keeps other entries, swaps its own",
     entries.Count == 2 && entries["1"] == "set-by-gpo.example" && entries["2"] == "new.example" && added is ["new.example"]);
 Check("unblocking removes only its own", Blocklist.Merge(entries, added, []).Entries is { Count: 1 } left && left["1"] == "set-by-gpo.example");
 
+var policyFolder = Path.Combine(folder, "policy");
+Blocklist.WriteLinux(["a.example"], [policyFolder]);
+var written = Path.Combine(policyFolder, "shadowai.json");
+Check("Linux policy written", File.ReadAllText(written) == """{"URLBlocklist":["a.example"]}""");
+Blocklist.WriteLinux([], [policyFolder]);
+Check("Linux policy removed", !File.Exists(written));
+
 Directory.Delete(folder, true);
 Console.WriteLine(failed == 0 ? "All passed." : $"{failed} failed.");
 return failed == 0 ? 0 : 1;

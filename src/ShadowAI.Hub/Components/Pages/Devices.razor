@@ -10,12 +10,24 @@
         <h1>Devices</h1>
         <p class="sub">@_devices.Count of @DeviceStore.FreeLimit free devices in use.</p>
     </div>
-    @if (Access.Port > 0 && Access.Built)
+    @if (Access.Port > 0)
     {
-        <form method="post" action="/devices/package">
-            <AntiforgeryToken />
-            <button type="submit">Download agent for Windows</button>
-        </form>
+        <div class="actions">
+            @if (Access.Built)
+            {
+                <form method="post" action="/devices/package">
+                    <AntiforgeryToken />
+                    <button type="submit">Download for Windows</button>
+                </form>
+            }
+            @if (Access.LinuxBuilt)
+            {
+                <form method="post" action="/devices/package?os=linux">
+                    <AntiforgeryToken />
+                    <button type="submit">Download for Linux</button>
+                </form>
+            }
+        </div>
     }
 </div>
 
@@ -26,16 +38,23 @@
         <pre>{ "AgentPort": 5443 }</pre>
     </section>
 }
-else if (!Access.Built)
-{
-    <section class="card"><h2>Build the agent once</h2>
-        <p>Run this in the ShadowAI folder, then reload this page.</p>
-        <pre>dotnet publish src/ShadowAI.Agent -c Release -r win-x64 --self-contained -o agent-build</pre>
-    </section>
-}
 else
 {
     <p class="sub note">Agents connect to https://@Access.Host:@Access.Port. A download works for 24 hours.</p>
+    @if (!Access.Built || !Access.LinuxBuilt)
+    {
+        <section class="card"><h2>Build an agent once to download it</h2>
+            <p>Run in the ShadowAI folder, then reload this page.</p>
+            @if (!Access.Built)
+            {
+                <pre>dotnet publish src/ShadowAI.Agent -c Release -r win-x64 --self-contained -o agent-build</pre>
+            }
+            @if (!Access.LinuxBuilt)
+            {
+                <pre>dotnet publish src/ShadowAI.Agent -c Release -r linux-x64 --self-contained -o agent-build-linux</pre>
+            }
+        </section>
+    }
 }
 
 @if (_devices.Count > 0)
