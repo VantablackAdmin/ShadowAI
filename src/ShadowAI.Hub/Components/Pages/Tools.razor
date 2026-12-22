@@ -21,6 +21,40 @@
     }
 </nav>
 
+@if (_all.Count > 0)
+{
+    <div class="overview">
+        <section class="card">
+            <h2>Tools with a decision</h2>
+            <div class="ring-row">
+                <div class="ring" aria-hidden="true">
+                    <div class="ring-fill" style="@Ring()"></div>
+                    <strong>@(Count(ToolStatus.Approved, ToolStatus.Blocked) * 100 / _all.Count)%</strong>
+                </div>
+                <ul class="legend">
+                    @foreach (var status in Enum.GetValues<ToolStatus>())
+                    {
+                        <li class="@status.ToString().ToLowerInvariant()">@Label(status): @Count(status)</li>
+                    }
+                </ul>
+            </div>
+        </section>
+        <section class="card">
+            <h2>Tools by category</h2>
+            <ul class="bars">
+                @foreach (var group in _all.GroupBy(t => t.Category).OrderByDescending(g => g.Count()))
+                {
+                    <li>
+                        <span>@group.Key</span>
+                        <span class="track"><span style="width:@(group.Count() * 100 / _all.Count)%"></span></span>
+                        <b>@group.Count()</b>
+                    </li>
+                }
+            </ul>
+        </section>
+    </div>
+}
+
 @if (_shown.Count == 0)
 {
     <div class="tools empty">No tools here.</div>
@@ -58,6 +92,16 @@ else
         _all = Store.All();
         _filter = Enum.TryParse<ToolStatus>(Status, out var status) ? status : null;
         _shown = _filter is null ? _all : _all.Where(t => t.Status == _filter).ToList();
+    }
+
+    private int Count(params ToolStatus[] statuses) => _all.Count(t => statuses.Contains(t.Status));
+
+    // Green, then red, then amber around the circle, each sized by its share.
+    private string Ring()
+    {
+        var approved = Count(ToolStatus.Approved) * 100 / _all.Count;
+        var blocked = approved + Count(ToolStatus.Blocked) * 100 / _all.Count;
+        return $"background: conic-gradient(var(--green) 0 {approved}%, var(--red) 0 {blocked}%, var(--amber) 0)";
     }
 
     private static string Label(ToolStatus status) => status == ToolStatus.Review ? "Needs review" : status.ToString();
