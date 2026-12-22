@@ -15,7 +15,7 @@
 else
 {
     <h1>@_user.Name</h1>
-    <p class="help">Applies in Edge, Chrome and Firefox on Windows, a minute or two after this person is signed in. Firefox needs a restart. An allowed tool also opens in other browsers for everyone on that device. On Linux everyone on the device gets the company setting.</p>
+    <p class="help">On a device only this person uses, these rules cover every browser. On a shared Windows device they cover Edge, Chrome, Brave and Firefox while this person is signed in, and a tool allowed for one person opens in other browsers for everyone there. On a shared Linux device where rules differ, everyone gets the company setting.</p>
     <form method="post" @formname="rules" @onsubmit="Save">
         <AntiforgeryToken />
         @foreach (var tool in _tools)

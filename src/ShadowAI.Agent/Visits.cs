@@ -6,8 +6,8 @@ namespace ShadowAI.Agent;
 public record Visit(string Tool, string Domain, string Browser, string User, DateTimeOffset Time);
 
 /// <summary>
-/// Finds visits to AI sites in browser history: ones the hub lists, and ones whose address looks like AI. Everything else in the history is ignored and never
-/// leaves the device. Private windows keep no history, so they are not seen.
+/// Finds visits to AI sites in browser history: ones the hub lists, and ones whose address looks like AI.
+/// Everything else in the history is ignored and never leaves the device. Private windows keep no history, so they are not seen.
 /// </summary>
 public class Visits(string workFolder)
 {
@@ -62,20 +62,24 @@ public class Visits(string workFolder)
         foreach (var account in accounts)
             foreach (var browser in Browsers)
             {
-                var root = Path.Combine(account.Home, browser.Folder);
-                if (!Directory.Exists(root)) continue;
-                foreach (var file in Directory.EnumerateDirectories(root).Select(d => Path.Combine(d, browser.File)))
+                List<string> files;
+                try
+                {
+                    var root = Path.Combine(account.Home, browser.Folder);
+                    files = Directory.Exists(root) ? [.. Directory.EnumerateDirectories(root).Select(d => Path.Combine(d, browser.File))] : [];
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
+
+                foreach (var file in files)
                 {
                     try { found.AddRange(Read(file, browser, account.Name, tools, notAi, last, since)); }
-                    // Copied in the middle of a write, or locked. The next cycle tries again from the same point.
-                    catch (Exception e) when (e is IOException or SqliteException or UnauthorizedAccessException) { }
+                    // Copied in the middle of a write, locked, or not a real history. The next cycle tries again from
+                    // the same point. One person's odd file must not stop the reports about everyone else.
+                    catch (Exception) { }
                 }
             }
         return found;
     }
-
-    /// <summary>Reads every history file again next time, changed or not.</summary>
-    public void Forget() => _unchanged.Clear();
 
     private List<Visit> Read(string path, Browser browser, string user, List<WatchedTool> tools, List<string>? notAi, Dictionary<string, long> last, DateTimeOffset since)
     {
@@ -99,6 +103,9 @@ public class Visits(string workFolder)
             using var db = new SqliteConnection(new SqliteConnectionStringBuilder
                 { DataSource = copy, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString());
             db.Open();
+            // The user can put anything in this file, also a query that never ends.
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            SQLitePCL.raw.sqlite3_progress_handler(db.Handle, 10_000, _ => clock.Elapsed > TimeSpan.FromSeconds(20) ? 1 : 0, null);
             using var command = db.CreateCommand();
             command.CommandText = "PRAGMA trusted_schema = OFF";
             command.ExecuteNonQuery();

@@ -16,9 +16,10 @@ Copy-Item (Join-Path $PSScriptRoot 'agent.json') $data -Force
 Remove-Item (Join-Path $data 'state.json.tmp') -ErrorAction SilentlyContinue
 $state = Join-Path $data 'state.json'
 if (Test-Path $state) {
-    $json = Get-Content $state -Raw | ConvertFrom-Json
-    $json.DeviceId = ''; $json.DeviceKey = ''
-    $json | ConvertTo-Json -Depth 5 | Set-Content $state
+    # Changed as plain text. Going through ConvertTo-Json can cut nested lists short and damage names with accents.
+    $text = [IO.File]::ReadAllText($state)
+    $text = $text -replace '"DeviceId":"[^"]*"', '"DeviceId":""' -replace '"DeviceKey":"[^"]*"', '"DeviceKey":""'
+    [IO.File]::WriteAllText($state, $text)
 }
 
 if (-not (Get-Service $name -ErrorAction SilentlyContinue)) {

@@ -125,12 +125,17 @@ public class ToolStore(string directory)
         var apps = tools.SelectMany(t => t.Signatures).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return
         [
-            // A tool someone renamed still shares a site with its catalog entry.
-            .. tools.Select(t => new WatchedTool(t.Name, t.Signatures, t.Domains,
-                Catalog.All.FirstOrDefault(c => c.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase) || c.Domains.Intersect(t.Domains).Any())?.Packages)),
+            .. tools.Select(t =>
+            {
+                // The catalog fills in app and package names. A tool someone renamed still shares a site with its entry.
+                var known = Catalog.All.FirstOrDefault(c => c.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase) || c.Domains.Intersect(t.Domains).Any());
+                return new WatchedTool(t.Name, [.. t.Signatures, .. (known?.Processes ?? []).Where(p => !apps.Contains(p))], t.Domains, known?.Packages);
+            }),
             .. Catalog.All.Where(c => !names.Contains(c.Name))
-                .Select(c => new WatchedTool(c.Name, [.. c.Processes.Where(p => !apps.Contains(p))], [.. c.Domains.Where(d => !taken.Contains(d))],
-                    // The same goes here: with its site on another tool, the packages are already watched there.
+                .Select(c => new WatchedTool(c.Name, 
+                    // With its site on another tool, its apps and packages are already watched there.
+                    c.Domains.Any(taken.Contains) ? [] : [.. c.Processes.Where(p => !apps.Contains(p))],
+                    [.. c.Domains.Where(d => !taken.Contains(d))],
                     c.Domains.Any(taken.Contains) ? [] : c.Packages))
                 .Where(w => w.Processes.Count + w.Domains.Count + w.Packages!.Count > 0),
         ];

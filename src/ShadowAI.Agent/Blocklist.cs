@@ -7,19 +7,20 @@ namespace ShadowAI.Agent;
 /// <summary>Problem is what stopped part of the policy. Restored names blocks that someone had changed.</summary>
 public record Applied(string? Problem, List<string> Restored);
 
-/// <summary>Blocks sites with the policies built into Edge, Chrome and Firefox.</summary>
+/// <summary>Blocks sites with the policies built into Edge, Chrome, Brave and Firefox, and with the hosts file.</summary>
 public static class Blocklist
 {
     private static readonly string[] Keys =
     [
         @"SOFTWARE\Policies\Microsoft\Edge\URLBlocklist",
         @"SOFTWARE\Policies\Google\Chrome\URLBlocklist",
+        @"SOFTWARE\Policies\BraveSoftware\Brave\URLBlocklist",
         FirefoxKey,
     ];
 
     private const string FirefoxKey = @"SOFTWARE\Policies\Mozilla\Firefox\WebsiteFilter\Block";
 
-    public const string LinuxProblem = "User rules do not apply here. Linux browsers take one list for the whole device, so everyone gets the company setting.";
+    public const string LinuxProblem = "User rules do not apply here. More than one person uses this Linux device and their rules differ, but its browsers take one list for all. Everyone gets the company setting.";
     public const string GroupPolicyProblem = "User rules do not apply here. Group Policy already sets a site block list for the whole device, and browsers then ignore lists for single users.";
 
     /// <summary>
@@ -50,49 +51,77 @@ public static class Blocklist
     public static Applied Apply(List<string> everyone, Dictionary<string, List<string>>? perUser, StateFile file)
     {
         var restored = new List<string>();
+        var problems = new List<string>();
         var state = file.Load();
+
+        // Each block stands alone. One that cannot be written, such as a locked file, must not stop the others.
+        void Try(string what, Action set)
+        {
+            try { set(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                problems.Add($"{what} could not be set. {e.Message}");
+            }
+        }
+        Applied Result() => new(problems.Count == 0 ? null : string.Join(" ", problems.Distinct()), restored);
+
         if (OperatingSystem.IsLinux())
         {
-            var before = state.Added.GetValueOrDefault("chrome") ?? [];
-            if (WriteLinux(everyone, LinuxFolders) && before.Count > 0 && before.SequenceEqual(everyone)) restored.Add("Chrome and Edge policy");
-            state.Added["chrome"] = everyone;
-            var firefox = FirefoxPolicy.WriteLinux(everyone, FirefoxPolicy.LinuxPath, state, file, restored);
-            if (Hosts.Apply(everyone, Hosts.FilePath, state, file)) restored.Add("Hosts file");
+            if (perUser is not null) problems.Add(LinuxProblem);
+            Try("Chrome and Edge policy", () =>
+            {
+                var before = state.Added.GetValueOrDefault("chrome") ?? [];
+                if (WriteLinux(everyone, LinuxFolders) && before.Count > 0 && before.SequenceEqual(everyone)) restored.Add("Chrome and Edge policy");
+                state.Added["chrome"] = everyone;
+            });
+            Try("Firefox policy", () =>
+            {
+                if (FirefoxPolicy.WriteLinux(everyone, FirefoxPolicy.LinuxPath, state, file, restored) is { } firefox) problems.Add(firefox);
+            });
+            Try("The hosts file", () =>
+            {
+                if (Hosts.Apply(everyone, Hosts.FilePath, state, file)) restored.Add("Hosts file");
+            });
             file.Save(state);
-            return new(firefox ?? (perUser is null ? null : LinuxProblem), restored);
+            return Result();
         }
-        if (!OperatingSystem.IsWindows()) return new(null, restored);
+        if (!OperatingSystem.IsWindows()) return Result();
 
-        string? problem = null;
+        var wholeDevice = perUser is null;
         foreach (var path in Keys)
-        {
-            // A list for the device makes the browser ignore the lists for users, so only one kind can be in place.
-            var split = perUser is not null;
-            if (split && SetByOthers(path, state))
+            Try($"{Product(path)} policy", () =>
             {
-                split = false;
-                problem = GroupPolicyProblem;
-            }
-            // Signed out users have no registry loaded. Theirs is updated after they sign in.
-            foreach (var account in Accounts.All())
-            {
-                using var hive = Registry.Users.OpenSubKey(account.Sid);
-                if (hive is null) continue;
-                var list = split ? perUser!.GetValueOrDefault(account.Name) ?? everyone : [];
-                var userPath = $@"{account.Sid}\{path}";
-                if (Write(Registry.Users, userPath, userPath, list, state, file)) restored.Add($"{Product(path)} policy for {account.Name}");
-            }
-            if (Write(Registry.LocalMachine, path, path, split ? [] : everyone, state, file)) restored.Add($"{Product(path)} policy");
-        }
+                // A list for the device makes the browser ignore the lists for users, so only one kind can be in place.
+                var split = perUser is not null;
+                if (split && SetByOthers(path, state))
+                {
+                    split = false;
+                    wholeDevice = true;
+                    problems.Add(GroupPolicyProblem);
+                }
+                // Signed out users have no registry loaded. Theirs is updated after they sign in.
+                foreach (var account in Accounts.All())
+                {
+                    using var hive = Registry.Users.OpenSubKey(account.Sid);
+                    if (hive is null) continue;
+                    var list = split ? perUser!.GetValueOrDefault(account.Name) ?? everyone : [];
+                    var userPath = $@"{account.Sid}\{path}";
+                    if (Write(Registry.Users, userPath, userPath, list, state, file)) restored.Add($"{Product(path)} policy for {account.Name}");
+                }
+                if (Write(Registry.LocalMachine, path, path, split ? [] : everyone, state, file)) restored.Add($"{Product(path)} policy");
+            });
 
         // The hosts file is shared by everyone on the device, so it takes only what is blocked for all of them.
-        var shared = perUser is null || problem is not null ? everyone
-            : perUser.Values.Aggregate((IEnumerable<string>)everyone.Union(perUser.Values.SelectMany(l => l)), (all, list) => all.Intersect(list)).Order().ToList();
-        if (Hosts.Apply(shared, Hosts.FilePath, state, file)) restored.Add("Hosts file");
-        return new(problem, restored);
+        var shared = wholeDevice ? everyone
+            : perUser!.Values.Aggregate((IEnumerable<string>)everyone.Union(perUser.Values.SelectMany(l => l)), (all, list) => all.Intersect(list)).Order().ToList();
+        Try("The hosts file", () =>
+        {
+            if (Hosts.Apply(shared, Hosts.FilePath, state, file)) restored.Add("Hosts file");
+        });
+        return Result();
     }
 
-    private static string Product(string path) => path.Contains("Edge") ? "Edge" : path.Contains("Chrome") ? "Chrome" : "Firefox";
+    private static string Product(string path) => path.Contains("Edge") ? "Edge" : path.Contains("Chrome") ? "Chrome" : path.Contains("Brave") ? "Brave" : "Firefox";
 
     /// <summary>For uninstall: lifts blocks from users who are signed out, by loading their registry for a moment.</summary>
     public static void ClearSignedOut(StateFile file)
@@ -134,6 +163,7 @@ public static class Blocklist
         "/etc/chromium/policies/managed",
         "/etc/chromium-browser/policies/managed",
         "/etc/opt/edge/policies/managed",
+        "/etc/brave/policies/managed",
     ];
 
     /// <summary>

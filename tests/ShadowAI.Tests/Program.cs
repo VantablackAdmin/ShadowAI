@@ -74,6 +74,9 @@ users.SetRules(@"corp\ANN", new() { [1] = true, [2] = false });
 var split = AgentAccess.PolicyFor([open, shut], users.Seen("d1", [@"CORP\ann", @"CORP\bob"]));
 Check("user rule blocks and allows for that user only", split.BlockedDomains is ["shut.example"]
     && split.UserBlocks![@"CORP\ann"] is ["open.example"] && split.UserBlocks[@"CORP\bob"] is ["shut.example"]);
+var solo = AgentAccess.PolicyFor([open, shut], users.Seen("d3", [@"CORP\ann"]));
+Check("a device only that user uses gets their list", solo.UserBlocks is null && solo.BlockedDomains is ["open.example"]);
+users.ForgetDevice("d3");
 Check("a device without that user is not split", AgentAccess.PolicyFor([open, shut], users.Seen("d2", [@"CORP\bob"])).UserBlocks is null);
 users.ForgetTool(1);
 Check("removing a tool removes its rules", !users.Find(@"CORP\ann")!.Rules.ContainsKey(1));
@@ -177,6 +180,7 @@ Check("inline code has no script", Launch.Script(["node", "-e", "require('aider'
 Check("packages match by folder", Launch.InPackage("/usr/lib/node_modules/@openai/codex/bin/codex.js", ["@openai/codex"]) && Launch.InPackage(@"C:\Users\a\AppData\Roaming\npm\node_modules\@openai\codex\bin\codex.js", ["@openai/codex"]) && Launch.InPackage("aider", ["aider"]));
 Check("lookalike packages do not", !Launch.InPackage("/x/node_modules/@openai/codex-other/a.js", ["@openai/codex"]) && !Launch.InPackage("/home/a/aider/notes.py", ["aider"]));
 Check("commands lose their ending", Launch.Command("/usr/local/bin/aider") == "aider" && Launch.Command(@"C:\x\aider.py") == "aider");
+Check("known app names are watched for listed tools", finds.Watched().Single(w => w.Name == "ChatGPT").Processes.Contains("ChatGPT") && finds.Watched().Single(w => w.Name == "GitHub Copilot").Processes.Contains("copilot"));
 Check("packages follow a renamed tool", finds.Save(new AiTool { Name = "Our Claude", Domains = ["api.anthropic.com"], Id = finds.All().Single(t => t.Name == "Claude Code").Id }) is null
     && finds.Watched().Count(w => w.Packages?.Contains("@anthropic-ai/claude-code") == true) == 1 && finds.Watched().Single(w => w.Name == "Our Claude").Packages!.Count == 1);
 

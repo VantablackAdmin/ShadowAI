@@ -108,6 +108,9 @@ public class AgentAccess
 
         var everyone = Domains(t => t.Status == ToolStatus.Blocked);
         var perUser = users.ToDictionary(u => u.Name, u => Domains(u.Blocks));
+        // One person, or people with the same rules: their list can be the list for the whole device. That works on
+        // Linux too, and in every browser.
+        if (perUser.Count > 0 && perUser.Values.All(list => list.SequenceEqual(perUser.Values.First()))) everyone = perUser.Values.First();
         return new(everyone,
             watched ?? tools.Select(t => new WatchedTool(t.Name, t.Signatures, t.Domains)).ToList(),
             // Lists per user only where someone differs. One list for the device is the stronger block.

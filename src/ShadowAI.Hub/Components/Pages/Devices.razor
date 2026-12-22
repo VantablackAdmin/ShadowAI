@@ -74,7 +74,7 @@
     <summary>Add a device</summary>
     @if (Access.Port == 0)
     {
-        <p><strong>First, turn on agent connections.</strong> Create <code>appsettings.Local.json</code> in <code>src/ShadowAI.Hub</code> with this line, then restart the hub.</p>
+        <p><strong>First, turn on agent connections.</strong> Create <code>appsettings.Local.json</code> in <code>src/ShadowAI.Hub</code> with this line. Then restart the hub, or run <code>./hub.sh</code> again if it is installed as a service.</p>
         <pre>{ "AgentPort": 5443 }</pre>
     }
     <div class="agents">
@@ -106,7 +106,7 @@
     </div>
     @if (Access.Port > 0)
     {
-        <p class="help">The device shows up below within a minute. It must be able to reach https://@Access.Host:@Access.Port.
+        <p class="help">The device shows up on this page within a minute. It must be able to reach https://@Access.Host:@Access.Port.
             A download works on any number of devices for 24 hours. Keep it private, since anyone who has it can add a device.</p>
     }
 </details>

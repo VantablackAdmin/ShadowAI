@@ -32,16 +32,17 @@ Stop a hub you started with `dotnet run` first. A Windows service is not made ye
 
 - Overview of what needs a decision, and a board to move tools between Needs review, Approved and Blocked
 - Finds AI tools nobody listed, and puts them in Needs review
-- Windows and Linux agents: block Blocked tools' domains in Edge, Chrome and Firefox (and Chromium on Linux), report watched apps that are running
+- Windows and Linux agents: block Blocked tools' sites in every browser and app, put changed blocks back, report AI sites visited and AI apps running
 - Devices page: download the agent, update it from the hub, see which devices are online, remove a device
 - Activity page: a log for each person with visits to listed AI sites and AI apps found running, exported as CSV
 - Admin log: who approved, blocked, exported or removed what, exported as CSV
-- Users page: block or allow a tool for one person (Windows)
+- Users page: block or allow a tool for one person
 - 5 device limit
 - Daily backups, an encrypted copy to keep elsewhere, and restore
 - Admin sign in
 
-Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), other browsers, blocking installs, DNS log import, departments, licenses.
+Not covered yet: attempts to open a blocked site, private windows, history a person clears within a minute, apps that are installed
+but not running, stopping or uninstalling apps, blocking installs, DNS log import, departments, more than 5 devices, licenses.
 
 ## Connect agents
 
@@ -106,8 +107,7 @@ The agent writes `shadowai.json` into each browser's managed policy folder. If a
 also sets `URLBlocklist`, the browser uses only one of the two lists. For Firefox it adds to
 `/etc/firefox/policies/policies.json` and keeps what is already there. That file hides any `policies.json` in
 Firefox's own install folder. Snap or Flatpak browsers may not read these folders.
-Firefox reads its policy only when it starts, so until a restart only the hosts file applies there. If the device cannot resolve the hub's computer
-name, set `AgentHost` to the hub's IP address and download again.
+Firefox reads its policy only when it starts, so until a restart only the hosts file applies there. If the device cannot resolve the hub's computer name, set `AgentHost` to the hub's IP address and download again.
 
 ## Finding new AI tools
 
@@ -128,6 +128,8 @@ Command line tools that run inside Node or Python, such as Codex, Gemini CLI or 
 package folder they start from. The agent reads the command line on the device to find that script and sends only
 the script's path. The rest can hold prompts and keys, so it is never kept or sent. `packages` in the catalog
 lists the npm and Python packages.
+
+The agent looks once a minute. A command that starts and ends between two looks is missed.
 
 ## Admin log
 
@@ -163,7 +165,7 @@ People are told apart by account name, so `PC1\ann` and `CORP\ann` are two logs.
 
 Two layers, both set by the agent and checked every minute:
 
-1. **Browser policy** in Edge, Chrome and Firefox. Covers a site and all its subdomains.
+1. **Browser policy** in Edge, Chrome, Brave and Firefox. Covers a site and all its subdomains.
 2. **The hosts file.** Covers every other browser and app, without a restart. It has no wildcards, so it blocks
    only the exact sites on the list and their `www` names. Add subdomains such as `api.example.com` to the tool.
 
@@ -177,7 +179,7 @@ What still gets around it:
 - **A VPN or proxy** in a browser the policy does not cover.
 - **Another device**, such as a phone. Block the same sites on the firewall for that.
 
-With user rules on a Windows device, the hosts file holds only what is blocked for everyone there.
+With differing user rules on a shared Windows device, the hosts file holds only what is blocked for everyone there.
 Some antivirus programs warn when the hosts file changes.
 
 ## Website visits
@@ -187,17 +189,27 @@ AI sites (your list, the catalog and addresses that look like AI): the domain, t
 and anything from before the agent was installed stay on the device. Visits synced from a person's other
 devices are skipped, except in Firefox, which does not mark them. Browsers keep no history for private windows or blocked pages, so those are not seen.
 
+A device that cannot reach the hub keeps blocking and keeps its reports, up to 5,000, and sends them when it is back.
+
 Tell staff that AI use is logged by user name before you turn this on. Some states require notice.
 
 ## User rules
 
-A rule under Users overrides the company status for one person. It applies in Edge, Chrome and Firefox on
-Windows, within a minute or two while that person is signed in. Firefox needs a restart. The first time someone signs in to a device with
-user rules, sites are open until that first check.
+A rule under Users overrides the company status for one person.
 
-If Group Policy sets `URLBlocklist` (or `WebsiteFilter` for Firefox) for the computer, browsers ignore lists for single users. The agent then
-applies the company setting to everyone and says so under Devices. Linux works the same way, since its
-browsers take one list for the whole device.
+| Device | What happens |
+| --- | --- |
+| One person, or people with the same rules | Their rules apply in every browser and app, on Windows and Linux |
+| Shared Windows device, rules differ | Each person gets their own rules in Edge, Chrome, Brave and Firefox while signed in. Other browsers block only what is blocked for everyone there |
+| Shared Linux device, rules differ | Everyone gets the company status, and Devices says so. Linux browsers take one list per device |
+
+Changes take a minute or two. Firefox needs a restart to lift or add its own block. The first time someone signs in
+to a shared Windows device with differing rules, sites are open until the first check.
+
+If Group Policy sets `URLBlocklist` (or `WebsiteFilter` for Firefox) for a computer, browsers ignore lists for
+single users. The agent then applies the company status to everyone there and says so under Devices.
+
+People are the accounts in `/etc/passwd` on Linux, so domain accounts there are not seen yet.
 
 ## Network
 

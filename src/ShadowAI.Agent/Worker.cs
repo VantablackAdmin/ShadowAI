@@ -13,8 +13,8 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
     private readonly Visits _visits = new(file.Folder);
     private string? _problem;
     private string? _updateError;
-    // Blocks put back but not reported yet.
-    private readonly List<AgentEvent> _restored = [];
+    // The oldest reports go first when a device is away for very long.
+    private const int PendingLimit = 5000;
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -31,31 +31,33 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
         while (!stop.IsCancellationRequested)
         {
             try { await CycleAsync(http, settings, stop); }
-            // A hub that is off must not stop the agent. The last block list stays in place.
-            catch (Exception e) when (!stop.IsCancellationRequested)
-            {
-                log.LogWarning("{Message}", e.Message);
-                // Cutting the hub off must not be a way around the blocks, so keep guarding the last list.
-                try { if (file.Load().LastPolicy is { } last) Enforce(last); }
-                catch (Exception inner) { log.LogWarning("{Message}", inner.Message); }
-            }
+            catch (Exception e) when (!stop.IsCancellationRequested) { log.LogWarning("{Message}", e.Message); }
             await Task.Delay(wait, stop);
         }
     }
 
-    private void Enforce(Policy policy)
+    private async Task CycleAsync(HttpClient http, Settings settings, CancellationToken stop)
     {
-        var (problem, restored) = Blocklist.Apply(policy.BlockedDomains, policy.UserBlocks, file);
-        if (problem is not null && problem != _problem) log.LogWarning("{Problem}", problem);
-        _problem = problem;
-        foreach (var what in restored)
-        {
-            log.LogWarning("{What} was changed on this device. The block was put back.", what);
-            _restored.Add(new(DateTimeOffset.UtcNow, AgentEvents.PutBack, "", $"{what} was changed on this device, and the agent put the block back."));
-        }
+        var accounts = Accounts.All();
+        Policy? policy = null;
+        try { policy = await CheckInAsync(http, settings, accounts, stop); }
+        catch (Exception e) when (!stop.IsCancellationRequested) { log.LogWarning("The hub cannot be reached. {Message}", e.Message); }
+
+        // Away from the hub everything goes on with the last policy: blocks stay guarded and reports wait here.
+        var online = policy is not null;
+        policy ??= file.Load().LastPolicy;
+        if (policy is null) return;
+
+        Enforce(policy, new Uri(settings.HubUrl).Host);
+        Collect(policy, accounts);
+        if (!online) return;
+
+        await SendAsync(http, stop);
+        if (policy.UpdateTo is { } build && build != Updater.Build) await UpdateAsync(settings, build, file.Load(), stop);
     }
 
-    private async Task CycleAsync(HttpClient http, Settings settings, CancellationToken stop)
+    /// <summary>Joins the hub if needed and gets the current policy. Null when the hub does not want this device.</summary>
+    private async Task<Policy?> CheckInAsync(HttpClient http, Settings settings, List<Account> accounts, CancellationToken stop)
     {
         var state = file.Load();
         if (state.DeviceKey.Length == 0)
@@ -65,7 +67,7 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             if (!reply.IsSuccessStatusCode)
             {
                 log.LogError("The hub refused this device: {Reason}", await reply.Content.ReadAsStringAsync(stop));
-                return;
+                return null;
             }
             var enrolled = (await reply.Content.ReadFromJsonAsync<EnrollResponse>(stop))!;
             state.DeviceId = enrolled.DeviceId;
@@ -73,31 +75,55 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             file.Save(state);
         }
 
-        var accounts = Accounts.All();
         using var request = Authorized(HttpMethod.Post, "api/agent/policy", state);
         request.Content = JsonContent.Create(new CheckIn([.. accounts.Select(a => a.Name)], _problem, Updater.Os, Updater.Build, _updateError));
-        var response = await http.SendAsync(request, stop);
+        using var response = await http.SendAsync(request, stop);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
-            // Removed on the hub: lift the blocks and stay quiet.
+            // Removed on the hub: lift the blocks, drop what was waiting and stay quiet.
             Blocklist.Apply([], null, file);
             state = file.Load();
             state.LastPolicy = null;
+            state.Pending = [];
             file.Save(state);
             log.LogError("This device was removed from the hub.");
-            return;
+            return null;
         }
         response.EnsureSuccessStatusCode();
         _updateError = null; // Delivered.
         var policy = (await response.Content.ReadFromJsonAsync<Policy>(stop))!;
+
         // Something an admin set aside is watched again, so report it at once and not an hour after the last time.
         foreach (var name in (state.LastPolicy?.NotAi ?? []).Except(policy.NotAi ?? []))
             foreach (var key in _reported.Keys.Where(k => k.Tool == name).ToList()) _reported.Remove(key);
         state.LastPolicy = policy;
         file.Save(state);
-        Enforce(policy);
+        return policy;
+    }
 
-        state = file.Load(); // Enforce keeps its own notes there.
+    private void Enforce(Policy policy, string hub)
+    {
+        // Blocking the hub's own name would cut this device off for good.
+        List<string> Safe(List<string> domains) => [.. domains.Where(d => !d.Equals(hub, StringComparison.OrdinalIgnoreCase))];
+
+        var (problem, restored) = Blocklist.Apply(Safe(policy.BlockedDomains), policy.UserBlocks?.ToDictionary(u => u.Key, u => Safe(u.Value)), file);
+        if (problem is not null && problem != _problem) log.LogWarning("{Problem}", problem);
+        _problem = problem;
+        if (restored.Count == 0) return;
+
+        var state = file.Load();
+        foreach (var what in restored)
+        {
+            log.LogWarning("{What} was changed on this device. The block was put back.", what);
+            state.Pending.Add(new(DateTimeOffset.UtcNow, AgentEvents.PutBack, "", $"{what} was changed on this device, and the agent put the block back."));
+        }
+        file.Save(state);
+    }
+
+    /// <summary>Looks for AI in use and adds it to the waiting reports.</summary>
+    private void Collect(Policy policy, List<Account> accounts)
+    {
+        var state = file.Load();
         var now = DateTimeOffset.UtcNow;
         var running = Processes.Running(policy.Watched)
             .Select(p => new AgentEvent(now, p.Tool, p.User, $"Running: {p.Path}"));
@@ -105,33 +131,31 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             .Select(v => new AgentEvent(v.Time, v.Tool, v.User, $"Visited {v.Domain} in {v.Browser}"));
 
         // One report an hour for the same thing, not one for every page.
-        var events = new List<AgentEvent>();
-        foreach (var e in running.Concat(visited))
+        foreach (var e in running.Concat(visited).Select(e => e.Details.Length > 200 ? e with { Details = e.Details[..200] } : e))
         {
             if (_reported.TryGetValue((e.Tool, e.Details, e.User), out var last) && e.Time - last < TimeSpan.FromHours(1)) continue;
             _reported[(e.Tool, e.Details, e.User)] = e.Time;
-            events.Add(e);
+            state.Pending.Add(e);
         }
-
-        events.AddRange(_restored);
-
-        if (events.Count > 0)
-        {
-            using var post = Authorized(HttpMethod.Post, "api/agent/events", state);
-            post.Content = JsonContent.Create(events);
-            try { (await http.SendAsync(post, stop)).EnsureSuccessStatusCode(); }
-            catch
-            {
-                // Not delivered, so forget it was reported. LastVisit is not saved yet either.
-                foreach (var e in events) _reported.Remove((e.Tool, e.Details, e.User));
-                _visits.Forget();
-                throw;
-            }
-            _restored.Clear();
-        }
+        if (state.Pending.Count > PendingLimit) state.Pending.RemoveRange(0, state.Pending.Count - PendingLimit);
         file.Save(state);
+    }
 
-        if (policy.UpdateTo is { } build && build != Updater.Build) await UpdateAsync(settings, build, state, stop);
+    // In parts the hub accepts. A part leaves the list only once the hub has it.
+    private async Task SendAsync(HttpClient http, CancellationToken stop)
+    {
+        var state = file.Load();
+        while (state.Pending.Count > 0)
+        {
+            var part = state.Pending.Take(200).ToList();
+            using var post = Authorized(HttpMethod.Post, "api/agent/events", state);
+            post.Content = JsonContent.Create(part);
+            using var response = await http.SendAsync(post, stop);
+            // The hub will never take a part it calls malformed, so it must not block the ones behind it.
+            if (response.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge)) response.EnsureSuccessStatusCode();
+            state.Pending.RemoveRange(0, part.Count);
+            file.Save(state);
+        }
     }
 
     private async Task UpdateAsync(Settings settings, string build, State state, CancellationToken stop)

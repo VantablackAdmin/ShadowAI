@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- Runs on Linux machines without the ICU package, and shows dates the same way everywhere. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Without this every commit changes the agent program, and every device would be offered an update for nothing. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+</Project>

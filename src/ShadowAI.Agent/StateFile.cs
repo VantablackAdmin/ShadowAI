@@ -15,6 +15,8 @@ public class State
     public Dictionary<string, List<string>> Added { get; set; } = [];
     /// <summary>Domains this agent blocks in the hosts file.</summary>
     public List<string> Hosts { get; set; } = [];
+    /// <summary>Reports the hub has not taken yet, such as from a laptop away from the network.</summary>
+    public List<AgentEvent> Pending { get; set; } = [];
     /// <summary>Kept so the blocks are still guarded while the hub cannot be reached.</summary>
     public Policy? LastPolicy { get; set; }
     /// <summary>When this device joined. Browser history from before that is never read.</summary>
