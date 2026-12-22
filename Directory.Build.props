@@ -4,5 +4,6 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- Without this every commit changes the agent program, and every device would be offered an update for nothing. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
 </Project>
