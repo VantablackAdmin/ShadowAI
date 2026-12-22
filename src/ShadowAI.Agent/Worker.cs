@@ -12,6 +12,7 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
     private readonly Dictionary<(string Details, string User), DateTimeOffset> _reported = [];
     private readonly Visits _visits = new(file.Folder);
     private string? _problem;
+    private string? _updateError;
     // Blocks put back but not reported yet.
     private readonly List<AgentEvent> _restored = [];
 
@@ -24,7 +25,8 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             return;
         }
 
-        using var http = Client(settings);
+        Updater.Clean();
+        using var http = Client(settings, TimeSpan.FromSeconds(30));
         var wait = TimeSpan.FromSeconds(config.GetValue("IntervalSeconds", 60));
         while (!stop.IsCancellationRequested)
         {
@@ -73,7 +75,7 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
 
         var accounts = Accounts.All();
         using var request = Authorized(HttpMethod.Post, "api/agent/policy", state);
-        request.Content = JsonContent.Create(new CheckIn([.. accounts.Select(a => a.Name)], _problem));
+        request.Content = JsonContent.Create(new CheckIn([.. accounts.Select(a => a.Name)], _problem, Updater.Os, Updater.Build, _updateError));
         var response = await http.SendAsync(request, stop);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -86,6 +88,7 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             return;
         }
         response.EnsureSuccessStatusCode();
+        _updateError = null; // Delivered.
         var policy = (await response.Content.ReadFromJsonAsync<Policy>(stop))!;
         state.LastPolicy = policy;
         file.Save(state);
@@ -124,10 +127,34 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
             _restored.Clear();
         }
         file.Save(state);
+
+        if (policy.UpdateTo is { } build && build != Updater.Build) await UpdateAsync(settings, build, state, stop);
+    }
+
+    private async Task UpdateAsync(Settings settings, string build, State state, CancellationToken stop)
+    {
+        try
+        {
+            using var http = Client(settings, TimeSpan.FromMinutes(15));
+            using var request = Authorized(HttpMethod.Get, "api/agent/update", state);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, stop);
+            response.EnsureSuccessStatusCode();
+            await using var package = await response.Content.ReadAsStreamAsync(stop);
+            await Updater.InstallAsync(package, build, stop);
+        }
+        catch (Exception e) when (!stop.IsCancellationRequested)
+        {
+            log.LogError("The update did not go in: {Message}", e.Message);
+            _updateError = e.Message;
+            return;
+        }
+        log.LogWarning("Updated. Restarting into the new build.");
+        // systemd and the Windows service manager both start it again after an exit with an error code.
+        Environment.Exit(1);
     }
 
     // Trusts one certificate, the hub's, and no other.
-    private static HttpClient Client(Settings settings) => new(new HttpClientHandler
+    public static HttpClient Client(Settings settings, TimeSpan timeout) => new(new HttpClientHandler
     {
         UseProxy = false,
         ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
@@ -135,10 +162,10 @@ public class Worker(StateFile file, IConfiguration config, ILogger<Worker> log) 
     })
     {
         BaseAddress = new Uri(settings.HubUrl),
-        Timeout = TimeSpan.FromSeconds(30),
+        Timeout = timeout,
     };
 
-    private static HttpRequestMessage Authorized(HttpMethod method, string path, State state)
+    public static HttpRequestMessage Authorized(HttpMethod method, string path, State state)
     {
         var request = new HttpRequestMessage(method, path);
         request.Headers.Add(AgentHeaders.DeviceId, state.DeviceId);

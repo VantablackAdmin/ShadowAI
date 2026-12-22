@@ -6,12 +6,15 @@ var data = Environment.GetEnvironmentVariable("SHADOWAI_AGENT_DATA")
         : "/var/lib/shadowai-agent");
 var state = new StateFile(data);
 
+// A new build runs this before it replaces the old one.
+if (args.Contains("--self-test")) return await Updater.SelfTestAsync(state);
+
 // Uninstall runs this so blocked sites do not stay blocked afterwards.
 if (args.Contains("--remove-policy"))
 {
     Blocklist.Apply([], null, state);
     Blocklist.ClearSignedOut(state);
-    return;
+    return 0;
 }
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -20,3 +23,4 @@ builder.Services.AddSystemd();
 builder.Services.AddSingleton(state);
 builder.Services.AddHostedService<Worker>();
 builder.Build().Run();
+return 0;

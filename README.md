@@ -15,13 +15,13 @@ Open http://localhost:5100 and set the admin password (12 characters or more).
 
 - Overview of what needs a decision, and a board to move tools between Needs review, Approved and Blocked
 - Windows and Linux agents: block Blocked tools' domains in Edge, Chrome and Firefox (and Chromium on Linux), report watched apps that are running
-- Devices page: download the agent, see which devices are online, remove a device
-- Activity page: visits to listed AI sites and AI apps found running, with the user and the device
+- Devices page: download the agent, update it from the hub, see which devices are online, remove a device
+- Activity page: a log for each person with visits to listed AI sites and AI apps found running, exported as CSV
 - Users page: block or allow a tool for one person (Windows)
 - 5 device limit
 - Admin sign in
 
-Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses, agent updates.
+Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses.
 
 ## Connect agents
 
@@ -59,7 +59,7 @@ Stopping the service leaves the current blocks in place. Uninstalling lifts them
 To check it works: the device appears under Devices within a minute. Mark ChatGPT Blocked, wait 2 minutes,
 restart Edge and open chatgpt.com.
 
-A `git pull` updates the hub only. To update agents, build again, download again and rerun the install script.
+See "Update agents" for new versions.
 
 Agents find the hub by its computer name. Set `AgentHost` in `appsettings.Local.json` to use another name.
 The exe is not code signed yet, so Windows or antivirus may warn about it.
@@ -88,6 +88,27 @@ also sets `URLBlocklist`, the browser uses only one of the two lists. For Firefo
 Firefox's own install folder. Snap or Flatpak browsers may not read these folders.
 Firefox reads its policy only when it starts, so until a restart only the hosts file applies there. If the device cannot resolve the hub's computer
 name, set `AgentHost` to the hub's IP address and download again.
+
+## Update agents
+
+1. `git pull`, then run the `dotnet publish` line for each system you use.
+2. Restart the hub, open Devices and press **Update agent** or **Update all**.
+
+Each agent downloads the new build from the hub over its pinned connection and checks its hash. The new build
+then has to start, open its files and reach the hub before it replaces the old one. If it fails, the old agent
+keeps running and Devices shows why. Devices that are off update when they come back.
+
+Agents from before this feature need one last install by hand. The service file and install script are not
+part of an update.
+
+## Logs and exports
+
+Everyone gets a log of their own under Activity the first time AI use shows up. **Export** saves one person's
+log as a CSV file, and a person's page can limit it to a range of dates. Reports about a device itself, such as
+a block that was put back, are under "Device reports".
+
+People are told apart by account name, so `PC1\ann` and `CORP\ann` are two logs. The hub keeps the latest
+100,000 entries. Exports name people and what they used, so store them accordingly.
 
 ## How blocking works
 
@@ -148,5 +169,5 @@ To reset the password, stop the hub and delete `admin.json`.
 1. DNS log file import
 2. Departments, per-department status and logging exemptions
 3. Block app installs (AppLocker or App Control)
-4. Code signing and agent updates
+4. Code signing
 5. Signed license file

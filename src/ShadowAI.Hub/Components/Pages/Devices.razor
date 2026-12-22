@@ -9,6 +9,15 @@
 <h1>Devices</h1>
 <p class="lead">@_devices.Count of @DeviceStore.FreeLimit free devices in use.@(_devices.Count >= DeviceStore.FreeLimit ? " Remove one to add another." : "")</p>
 
+@if (_behind.Count > 1)
+{
+    <form method="post" @formname="update-all" @onsubmit="() => Update(_ => true)" class="bar">
+        <AntiforgeryToken />
+        <span>@_behind.Count devices run an older agent.</span>
+        <button type="submit">Update all @_behind.Count</button>
+    </form>
+}
+
 @if (_devices.Count > 0)
 {
     <ul class="list panel">
@@ -18,6 +27,22 @@
                 <div class="grow">
                     <strong>@device.Name</strong>
                     <p>Last check-in @When(device.LastSeen)</p>
+                    @if (device.Updating)
+                    {
+                        <p>Updating. This takes a few minutes@(device.Online ? "." : " once the device is back online.")</p>
+                    }
+                    else if (device.Build is null)
+                    {
+                        <p>This agent is too old to update from here. Download and install it once more, then updates come from this page.</p>
+                    }
+                    else if (!Access.CanUpdate(device) && Access.BuildFor(device.Os) is not null)
+                    {
+                        <p>Agent is up to date</p>
+                    }
+                    @if (device.UpdateError is not null)
+                    {
+                        <p class="error">The last update did not go in, and the old agent kept running. @device.UpdateError</p>
+                    }
                     @if (device.Problem is not null)
                     {
                         <p class="error">@device.Problem</p>
@@ -31,6 +56,13 @@
                         </form>
                     </details>
                 </div>
+                @if (Access.CanUpdate(device) && !device.Updating)
+                {
+                    <form method="post" @formname="@($"update-{device.Id}")" @onsubmit="() => Update(d => d.Id == device.Id)">
+                        <AntiforgeryToken />
+                        <button type="submit" class="secondary">Update agent</button>
+                    </form>
+                }
                 <span class="state @(device.Online ? "on" : "off")">@(device.Online ? "Online" : "Offline")</span>
             </li>
         }
@@ -93,7 +125,19 @@
 
     private List<Device> _devices = [];
 
-    protected override void OnInitialized() => _devices = Store.All();
+    private List<Device> _behind = [];
+
+    protected override void OnInitialized()
+    {
+        _devices = Store.All();
+        _behind = _devices.Where(d => Access.CanUpdate(d) && !d.Updating).ToList();
+    }
+
+    private void Update(Func<Device, bool> which)
+    {
+        Store.StartUpdate(d => which(d) && Access.CanUpdate(d));
+        Nav.NavigateTo("/devices");
+    }
 
     private void Remove(string id)
     {

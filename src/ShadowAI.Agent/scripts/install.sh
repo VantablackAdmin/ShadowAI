@@ -29,7 +29,7 @@ Type=notify
 ExecStart=$app/ShadowAI.Agent
 Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=$data/bundle
 Restart=always
-RestartSec=60
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

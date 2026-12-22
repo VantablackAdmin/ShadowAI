@@ -18,6 +18,7 @@ public class AgentAccess
         BuildDirectory = config["AgentDirectory"] is { Length: > 0 } dir
             ? dir : Path.GetFullPath(Path.Combine(contentRoot, "..", "..", "agent-build"));
         LinuxBuildDirectory = BuildDirectory.TrimEnd('/', '\\') + "-linux";
+        _updates = Path.Combine(dataDirectory, "updates");
         if (Port > 0) Certificate = LoadOrCreate(Path.Combine(dataDirectory, "hub-cert.pfx"), Host);
     }
 
@@ -32,15 +33,63 @@ public class AgentAccess
     public bool Built => File.Exists(Path.Combine(BuildDirectory, "ShadowAI.Agent.exe"));
     public bool LinuxBuilt => File.Exists(Path.Combine(LinuxBuildDirectory, "ShadowAI.Agent"));
 
+    private readonly Dictionary<string, (DateTime Written, string Hash)> _hashes = [];
+    private readonly Lock _gate = new();
+    private readonly string _updates;
+
+    /// <summary>The build this hub can hand out for a system, by the hash of the program file. Null when there is none.</summary>
+    public string? BuildFor(string? os)
+    {
+        var path = os switch
+        {
+            "windows" => Path.Combine(BuildDirectory, "ShadowAI.Agent.exe"),
+            "linux" => Path.Combine(LinuxBuildDirectory, "ShadowAI.Agent"),
+            _ => null,
+        };
+        if (path is null || !File.Exists(path)) return null;
+        lock (_gate)
+        {
+            var written = File.GetLastWriteTimeUtc(path);
+            if (_hashes.TryGetValue(path, out var known) && known.Written == written) return known.Hash;
+            using var stream = File.OpenRead(path);
+            var hash = Convert.ToHexString(SHA256.HashData(stream));
+            _hashes[path] = (written, hash);
+            return hash;
+        }
+    }
+
+    public bool CanUpdate(Device device) => device.Build is not null && BuildFor(device.Os) is { } build && build != device.Build;
+
+    /// <summary>A zip of the current build without settings or tokens. Made once and kept, since many devices ask for it.</summary>
+    public string? UpdateFile(string? os)
+    {
+        if (BuildFor(os) is not { } build) return null;
+        lock (_gate)
+        {
+            var path = Path.Combine(_updates, $"{os}-{build}.zip");
+            if (File.Exists(path)) return path;
+            Directory.CreateDirectory(_updates);
+            foreach (var old in Directory.EnumerateFiles(_updates, os + "-*")) File.Delete(old);
+            using (var zip = ZipFile.Open(path + ".tmp", ZipArchiveMode.Create))
+                foreach (var file in BuildFiles(os == "linux").Where(f => !Path.GetFileName(f).StartsWith("install.")))
+                    zip.CreateEntryFromFile(file, Path.GetFileName(file), CompressionLevel.Fastest);
+            File.Move(path + ".tmp", path);
+            return path;
+        }
+    }
+
+    private IEnumerable<string> BuildFiles(bool linux) =>
+        Directory.EnumerateFiles(linux ? LinuxBuildDirectory : BuildDirectory)
+            .Where(f => !f.EndsWith(".pdb") && !f.EndsWith(".dbg") && Path.GetFileName(f) != "agent.json");
+
     /// <summary>The built agent, its install scripts, and the settings that point it at this hub.</summary>
     public byte[] Package(string token, bool linux)
     {
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
-            foreach (var file in Directory.EnumerateFiles(linux ? LinuxBuildDirectory : BuildDirectory))
-                if (!file.EndsWith(".pdb") && !file.EndsWith(".dbg") && Path.GetFileName(file) != "agent.json")
-                    zip.CreateEntryFromFile(file, Path.GetFileName(file));
+            foreach (var file in BuildFiles(linux))
+                zip.CreateEntryFromFile(file, Path.GetFileName(file));
 
             using var writer = new StreamWriter(zip.CreateEntry("agent.json").Open());
             writer.Write(JsonSerializer.Serialize(new

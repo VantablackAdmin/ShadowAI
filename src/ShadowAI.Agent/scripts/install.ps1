@@ -24,7 +24,8 @@ if (Test-Path $state) {
 if (-not (Get-Service $name -ErrorAction SilentlyContinue)) {
     New-Service -Name $name -DisplayName 'ShadowAI Agent' -StartupType Automatic `
         -BinaryPathName "`"$app\ShadowAI.Agent.exe`"" | Out-Null
-    sc.exe failure $name reset= 86400 actions= restart/60000 | Out-Null
 }
+# Starts it again after a crash or an update.
+sc.exe failure $name reset= 86400 actions= restart/5000 | Out-Null
 Start-Service $name
 Write-Host 'ShadowAI Agent is installed and running.'

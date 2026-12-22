@@ -1,0 +1,63 @@
+@page "/activity/person"
+@attribute [Authorize]
+@inject DeviceStore Store
+
+<PageTitle>@_cluster.Title</PageTitle>
+<p><a href="/activity">All people</a></p>
+<h1>@_cluster.Title</h1>
+
+@if (_total == 0)
+{
+    <p class="lead">Nothing is logged under this name.</p>
+}
+else
+{
+    <p class="lead">
+        @_total @(_total == 1 ? "entry" : "entries") in all, on @string.Join(", ", _cluster.Devices).
+        @if (_cluster.Person.Length > 0)
+        {
+            <a href="/users/rules?name=@Uri.EscapeDataString(_cluster.Person)">Block or allow tools for this person</a>
+        }
+    </p>
+    <form method="get" class="filters">
+        <input type="hidden" name="name" value="@_cluster.Person" />
+        <label>From <input type="date" name="from" value="@From?.ToString("yyyy-MM-dd")" /></label>
+        <label>To <input type="date" name="to" value="@To?.ToString("yyyy-MM-dd")" /></label>
+        <button type="submit" class="secondary">Show</button>
+        <a class="button" href="@ExportLink">Export @_shown.Count @(_shown.Count == 1 ? "entry" : "entries")</a>
+    </form>
+    if (_shown.Count == 0)
+    {
+        <p class="blank">Nothing between those dates.</p>
+    }
+    else
+    {
+        <div class="panel"><EventList Events="_shown.Take(Limit).ToList()" /></div>
+        @if (_shown.Count > Limit)
+        {
+            <p>Showing the latest @Limit. The export holds all @_shown.Count.</p>
+        }
+    }
+}
+
+@code {
+    private const int Limit = 100;
+    [SupplyParameterFromQuery] public string? Name { get; set; }
+    [SupplyParameterFromQuery] public DateOnly? From { get; set; }
+    [SupplyParameterFromQuery] public DateOnly? To { get; set; }
+
+    private Cluster _cluster = new("", []);
+    private List<StoredEvent> _shown = [];
+    private int _total;
+
+    private string ExportLink => $"/activity/export?person={Uri.EscapeDataString(_cluster.Person)}"
+        + (From is { } from ? $"&from={from:yyyy-MM-dd}" : "") + (To is { } to ? $"&to={to:yyyy-MM-dd}" : "");
+
+    protected override void OnParametersSet()
+    {
+        var name = Name ?? "";
+        _cluster = Cluster.From(Store.RecentEvents(int.MaxValue)).FirstOrDefault(c => c.Person.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? new(name, []);
+        _total = _cluster.Events.Count;
+        _shown = Export.Between(_cluster.Events, From, To).ToList();
+    }
+}

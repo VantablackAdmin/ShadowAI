@@ -6,14 +6,17 @@ public record EnrollRequest(string Token, string MachineId, string Name);
 
 public record EnrollResponse(string DeviceId, string DeviceKey);
 
-/// <summary>Sent every cycle: who has an account on the device, and anything that stopped the policy from applying.</summary>
-public record CheckIn(List<string> Users, string? Problem);
+/// <summary>
+/// Sent every cycle: who has an account on the device, anything that stopped the policy from applying, and which
+/// build runs there. UpdateError is why the last update did not go in.
+/// </summary>
+public record CheckIn(List<string> Users, string? Problem, string? Os = null, string? Build = null, string? UpdateError = null);
 
 /// <summary>
 /// BlockedDomains is the list for everyone. UserBlocks holds each user's full list, and is null
-/// when nobody on the device has a rule of their own.
+/// when nobody on the device has a rule of their own. UpdateTo is the build to move to, when an admin asked for it.
 /// </summary>
-public record Policy(List<string> BlockedDomains, List<WatchedTool> Watched, Dictionary<string, List<string>>? UserBlocks = null);
+public record Policy(List<string> BlockedDomains, List<WatchedTool> Watched, Dictionary<string, List<string>>? UserBlocks = null, string? UpdateTo = null);
 
 public record WatchedTool(string Name, List<string> Processes, List<string> Domains);
 

@@ -17,12 +17,16 @@ public static class AgentApi
             return response is null ? Results.Text(error, statusCode: 403) : Results.Ok(response);
         });
 
-        api.MapPost("/policy", (CheckIn checkIn, HttpContext ctx, DeviceStore devices, ToolStore tools, UserStore users) =>
+        api.MapPost("/policy", (CheckIn checkIn, HttpContext ctx, DeviceStore devices, ToolStore tools, UserStore users, AgentAccess access) =>
         {
             if (Device(ctx, devices) is not { } device) return Results.Unauthorized();
-            devices.SetProblem(device.Id, checkIn.Problem);
-            return Results.Ok(AgentAccess.PolicyFor(tools.All(), users.Seen(device.Id, checkIn.Users ?? [])));
+            var update = devices.CheckIn(device.Id, checkIn, access.BuildFor);
+            return Results.Ok(AgentAccess.PolicyFor(tools.All(), users.Seen(device.Id, checkIn.Users ?? [])) with { UpdateTo = update });
         });
+
+        api.MapGet("/update", (HttpContext ctx, DeviceStore devices, AgentAccess access) =>
+            Device(ctx, devices) is not { } device ? Results.Unauthorized()
+                : access.UpdateFile(device.Os) is { } path ? Results.File(path, "application/zip") : Results.NotFound());
 
         // Agents from before user rules ask this way. They get the company setting.
         api.MapGet("/policy", (HttpContext ctx, DeviceStore devices, ToolStore tools) =>
@@ -39,6 +43,14 @@ public static class AgentApi
                     ?? tool.Status == ShadowAI.Hub.Models.ToolStatus.Blocked));
             return Results.Ok();
         });
+
+        // GET, because it changes nothing. Leave person out for everyone, or send it empty for reports about devices.
+        app.MapGet("/activity/export", (string? person, DateOnly? from, DateOnly? to, HttpContext ctx, DeviceStore devices) =>
+        {
+            var name = ctx.Request.Query.ContainsKey("person") ? person ?? "" : null;
+            var events = devices.RecentEvents(int.MaxValue).Where(e => name is null || e.User.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return Results.File(Export.Csv(Export.Between(events, from, to)), "text/csv; charset=utf-8", Export.FileName(name));
+        }).RequireAuthorization();
 
         app.MapPost("/devices/package", async (HttpContext ctx, IAntiforgery antiforgery, AgentAccess access, DeviceStore devices) =>
         {

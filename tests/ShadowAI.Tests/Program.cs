@@ -123,6 +123,33 @@ Check("Firefox entries someone removed are put back", putBack is ["Firefox polic
 File.WriteAllText(firefoxPath, "{ broken");
 Check("Firefox leaves a broken file alone and says so", Firefox("a.example") is not null && File.ReadAllText(firefoxPath) == "{ broken");
 
+var logs = Path.Combine(folder, "logs");
+var at = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+new JsonFile<List<StoredEvent>>(Path.Combine(logs, "events.json")).Write([new("PC1", at, "ChatGPT", "troy", "Visited chatgpt.com in Firefox")]);
+var eventLog = new EventLog(logs);
+Check("the old log moves over", eventLog.All() is [{ User: "troy" }] && !File.Exists(Path.Combine(logs, "events.json")));
+eventLog.Add([new("PC2", at.AddDays(1), "Claude", "sally", "Visited claude.ai in Edge", true), new("PC1", at.AddDays(2), "Claude", "TROY", "=cmd, \"x\""), new("PC1", at, "Block put back", "", "Hosts file")]);
+File.AppendAllText(Path.Combine(logs, "events.jsonl"), "{\"Device\":\"cut");
+var reread = new EventLog(logs).All();
+Check("the log survives a restart and a cut off line", reread.Count == 4 && new EventLog(logs).All().Count == 4);
+var clusters = Cluster.From(reread);
+Check("one cluster per person, devices last", clusters is [{ Person: "TROY", Events.Count: 2 }, { Person: "sally", Events.Count: 1 }, { Person: "" }]);
+var csv = System.Text.Encoding.UTF8.GetString(Export.Csv(clusters[0].Events));
+Check("an export holds one person only, with formulas made safe", !csv.Contains("sally") && csv.Contains("\"'=cmd, \"\"x\"\"\"") && csv.Split("\r\n").Length == 4);
+var day = DateOnly.FromDateTime(at.AddDays(1).LocalDateTime);
+Check("export dates include both ends", Export.Between(reread, day, day).Single().User == "sally");
+Check("export file name is safe", Export.FileName(@"CORP\sally/..").StartsWith("shadowai-CORP-sally-..-"));
+
+var fleet = new DeviceStore(Path.Combine(folder, "fleet"));
+var one = fleet.Enroll(new(fleet.CreateToken(TimeSpan.FromHours(1)), "m1", "PC1")).Response!.DeviceId;
+string? Report(string build, string? error = null) => fleet.CheckIn(one, new([], null, "linux", build, error), _ => "NEW");
+Check("no update until an admin asks", Report("OLD") is null);
+fleet.StartUpdate(_ => true);
+Check("then the device is told", Report("OLD") == "NEW");
+Check("a failed update is not repeated", Report("OLD", "bad") is null && Report("OLD") is null && fleet.All()[0].UpdateError == "bad");
+fleet.StartUpdate(_ => true);
+Check("a finished update clears itself", Report("NEW") is null && fleet.All()[0] is { Updating: false, UpdateError: null });
+
 var hostsPath = Path.Combine(folder, "hosts");
 const string original = "127.0.0.1 localhost\n1.2.3.4 a.example\n";
 File.WriteAllText(hostsPath, original);

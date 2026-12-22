@@ -3,8 +3,16 @@
 @inject DeviceStore Store
 
 <PageTitle>Activity</PageTitle>
-<h1>Activity</h1>
-<p class="lead">AI sites visited and AI apps found running. The same thing is listed once an hour per person. Private windows are not seen.</p>
+<div class="head">
+    <div>
+        <h1>Activity</h1>
+        <p class="lead">Each person gets a log of their own the first time AI use shows up. Visits and apps are listed once an hour. Private windows are not seen.</p>
+    </div>
+    @if (_all.Count > 0)
+    {
+        <a class="button secondary" href="/activity/export">Export everyone</a>
+    }
+</div>
 
 @if (_all.Count == 0)
 {
@@ -12,38 +20,46 @@
 }
 else
 {
-    <form method="get" class="filters">
-        <label>Tool
-            <select name="tool">
-                <option value="">All tools</option>
-                @foreach (var name in _all.Select(e => e.Tool).Distinct().Order())
-                {
-                    <option selected="@(name == Tool)">@name</option>
-                }
-            </select>
-        </label>
-        <label>Person
-            <select name="person">
-                <option value="">Everyone</option>
-                @foreach (var name in _all.Select(e => e.User).Where(u => u.Length > 0).Distinct().Order())
-                {
-                    <option selected="@(name == Person)">@name</option>
-                }
-            </select>
-        </label>
-        <button type="submit" class="secondary">Show</button>
-    </form>
+    <nav class="tabs" aria-label="View">
+        <a href="/activity" aria-current="@(_timeline ? null : "page")">By person</a>
+        <a href="/activity?view=timeline" aria-current="@(_timeline ? "page" : null)">Timeline</a>
+    </nav>
 
-    if (_shown.Count == 0)
+    @if (!_timeline)
     {
-        <p class="blank">Nothing matches. <a href="/activity">Show everything</a></p>
+        <ul class="list panel">
+            @foreach (var cluster in Cluster.From(_all))
+            {
+                <li>
+                    <div class="grow">
+                        <a class="name" href="/activity/person?name=@Uri.EscapeDataString(cluster.Person)">@cluster.Title</a>
+                        <p>@string.Join(", ", cluster.Tools.Take(4))@(cluster.Tools.Count > 4 ? $" and {cluster.Tools.Count - 4} more" : "")</p>
+                    </div>
+                    <p class="end">@cluster.Events.Count @(cluster.Events.Count == 1 ? "entry" : "entries")<br />last @When(cluster.Events[0].Time)</p>
+                    <a class="button secondary" href="/activity/export?person=@Uri.EscapeDataString(cluster.Person)" aria-label="@($"Export {cluster.Title}")">Export</a>
+                </li>
+            }
+        </ul>
     }
     else
     {
+        <form method="get" class="filters">
+            <input type="hidden" name="view" value="timeline" />
+            <label>Tool
+                <select name="tool">
+                    <option value="">All tools</option>
+                    @foreach (var name in _all.Select(e => e.Tool).Distinct().Order())
+                    {
+                        <option selected="@(name == Tool)">@name</option>
+                    }
+                </select>
+            </label>
+            <button type="submit" class="secondary">Show</button>
+        </form>
         <div class="panel"><EventList Events="_shown" /></div>
         @if (_shown.Count == Limit)
         {
-            <p>Showing the latest @Limit.</p>
+            <p>Showing the latest @Limit. An export holds all of them.</p>
         }
     }
 }
@@ -51,15 +67,16 @@ else
 @code {
     private const int Limit = 100;
     [SupplyParameterFromQuery] public string? Tool { get; set; }
-    [SupplyParameterFromQuery] public string? Person { get; set; }
+    [SupplyParameterFromQuery] public string? View { get; set; }
 
     private List<StoredEvent> _all = [];
     private List<StoredEvent> _shown = [];
+    private bool _timeline;
 
     protected override void OnParametersSet()
     {
         _all = Store.RecentEvents(int.MaxValue);
-        _shown = _all.Where(e => (string.IsNullOrEmpty(Tool) || e.Tool == Tool) && (string.IsNullOrEmpty(Person) || e.User == Person))
-            .Take(Limit).ToList();
+        _timeline = View == "timeline" || !string.IsNullOrEmpty(Tool);
+        _shown = _all.Where(e => string.IsNullOrEmpty(Tool) || e.Tool == Tool).Take(Limit).ToList();
     }
 }

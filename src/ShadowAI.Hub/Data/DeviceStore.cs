@@ -12,6 +12,14 @@ public class Device
     public string KeyHash { get; set; } = "";
     public DateTimeOffset LastSeen { get; set; }
 
+    /// <summary>"windows" or "linux". Null for an agent from before updates.</summary>
+    public string? Os { get; set; }
+    /// <summary>Hash of the agent program that runs there.</summary>
+    public string? Build { get; set; }
+    /// <summary>An admin asked for an update and it has not gone in yet.</summary>
+    public bool Updating { get; set; }
+    public string? UpdateError { get; set; }
+
     /// <summary>What stopped the policy from applying there, in the agent's words.</summary>
     public string? Problem { get; set; }
 
@@ -27,11 +35,10 @@ public record EnrollmentToken(string Hash, DateTimeOffset Expires);
 public class DeviceStore(string directory)
 {
     public const int FreeLimit = 5;
-    private const int EventLimit = 5000;
 
     private readonly JsonFile<List<Device>> _devices = new(Path.Combine(directory, "devices.json"));
     private readonly JsonFile<List<EnrollmentToken>> _tokens = new(Path.Combine(directory, "tokens.json"));
-    private readonly JsonFile<List<StoredEvent>> _events = new(Path.Combine(directory, "events.json"));
+    private readonly EventLog _events = new(directory);
     private readonly Lock _gate = new();
 
     public List<Device> All()
@@ -41,7 +48,7 @@ public class DeviceStore(string directory)
 
     public List<StoredEvent> RecentEvents(int count)
     {
-        lock (_gate) return (_events.Read() ?? []).OrderByDescending(e => e.Time).Take(count).ToList();
+        return _events.All().Take(count).ToList();
     }
 
     /// <summary>One token installs any number of devices until it expires.</summary>
@@ -106,24 +113,47 @@ public class DeviceStore(string directory)
         }
     }
 
-    public void AddEvents(Device device, IEnumerable<AgentEvent> incoming, Func<AgentEvent, bool> blocked)
-    {
-        lock (_gate)
-        {
-            var events = _events.Read() ?? [];
-            events.AddRange(incoming.Take(200).Select(e =>
-                new StoredEvent(device.Name, e.Time, Trim(e.Tool, 100), Trim(e.User, 100), Trim(e.Details, 200), blocked(e))));
-            _events.Write(events.TakeLast(EventLimit).ToList());
-        }
-    }
+    public void AddEvents(Device device, IEnumerable<AgentEvent> incoming, Func<AgentEvent, bool> blocked) =>
+        _events.Add([.. incoming.Take(200).Select(e =>
+            new StoredEvent(device.Name, e.Time, Trim(e.Tool, 100), Trim(e.User, 100), Trim(e.Details, 200), blocked(e)))]);
 
-    public void SetProblem(string id, string? problem)
+    /// <summary>Notes what the agent says about itself. Returns the build to move to, if an update is waiting.</summary>
+    public string? CheckIn(string id, CheckIn news, Func<string?, string?> offered)
     {
         lock (_gate)
         {
             var devices = _devices.Read() ?? [];
-            if (devices.FirstOrDefault(d => d.Id == id) is not { } device || device.Problem == problem) return;
-            device.Problem = problem is null ? null : Trim(problem, 300);
+            if (devices.FirstOrDefault(d => d.Id == id) is not { } device) return null;
+            device.Problem = news.Problem is null ? null : Trim(news.Problem, 300);
+            device.Os = news.Os is "windows" or "linux" ? news.Os : null;
+            device.Build = news.Build is null ? null : Trim(news.Build, 64);
+            var target = offered(device.Os);
+            if (news.UpdateError is not null)
+            {
+                // Stop here, or it would download the same bad build every minute.
+                device.UpdateError = Trim(news.UpdateError, 300);
+                device.Updating = false;
+            }
+            else if (device.Updating && (target is null || target == device.Build))
+            {
+                device.Updating = false;
+                device.UpdateError = null;
+            }
+            _devices.Write(devices);
+            return device.Updating ? target : null;
+        }
+    }
+
+    public void StartUpdate(Func<Device, bool> which)
+    {
+        lock (_gate)
+        {
+            var devices = _devices.Read() ?? [];
+            foreach (var device in devices.Where(which))
+            {
+                device.Updating = true;
+                device.UpdateError = null;
+            }
             _devices.Write(devices);
         }
     }
