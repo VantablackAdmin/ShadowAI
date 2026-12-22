@@ -1,0 +1,15 @@
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+    @switch (Name)
+    {
+        case "overview": <path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9M10.5 19v-5h3v5" />; break;
+        case "tools": <path d="M4 7h8M16 7h4M4 17h3M11 17h9M14 4.8v4.4M9 14.8v4.4" />; break;
+        case "devices": <path d="M4 5.5h16v10H4zM9 19.5h6M12 15.5v4" />; break;
+        case "users": <path d="M12 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM5 19.5c.6-3.4 3.2-5 7-5s6.400 1.600 7 5" />; break;
+        case "activity": <path d="M4 13h3.500l2.500-7 4 12 2.500-5H20" />; break;
+        case "backup": <path d="M12 4v10M8 10.500l4 4 4-4M4.500 16v3.500h15V16" />; break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

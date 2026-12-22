@@ -144,6 +144,33 @@ Check("or added by hand", finds.Save(new AiTool { Name = "New tool", Domains = [
 var kept = finds.All().Single(t => t.Name == "Midjourney"); kept.Status = ToolStatus.Approved; finds.Save(kept);
 Check("an edit keeps how it was found", finds.Find(kept.Id)!.Found == Found.Known);
 
+var live = Path.Combine(folder, "live");
+var liveTools = new ToolStore(live); liveTools.Seed();
+new AdminStore(live).Create("correct horse battery");
+var backup = new Backup(live, Path.Combine(live, "backups"));
+var sealedCopy = backup.Encrypted("a long passphrase");
+Check("a backup does not show its content", !System.Text.Encoding.Latin1.GetString(sealedCopy).Contains("tools.json"));
+liveTools.Save(new AiTool { Name = "Added later", Domains = ["later.example"] });
+Check("wrong passphrase is refused", backup.PrepareRestore(sealedCopy, "another passphrase") is not null);
+Check("a damaged backup is refused", backup.PrepareRestore([.. sealedCopy[..^1], (byte)(sealedCopy[^1] ^ 1)], "a long passphrase") is not null && backup.PrepareRestore([1, 2, 3], "") is not null && backup.PrepareRestore("SHADOWAI1abc"u8.ToArray(), "x") is not null);
+Backup.ApplyRestore(live);
+Check("a refused backup changes nothing", new ToolStore(live).All().Any(t => t.Name == "Added later"));
+Check("a good one waits for a restart", backup.PrepareRestore(sealedCopy, "a long passphrase") is null && new ToolStore(live).All().Any(t => t.Name == "Added later"));
+Backup.ApplyRestore(live);
+Check("then it is in place, with the old files kept", new ToolStore(live).All() is { Count: 9 } back && back.All(t => t.Name != "Added later")
+    && new AdminStore(live).Verify("correct horse battery") && Directory.EnumerateDirectories(live, "before-restore-*").Count() == 1);
+Directory.CreateDirectory(backup.Folder);
+for (var i = 1; i <= 20; i++) File.WriteAllText(Path.Combine(backup.Folder, $"shadowai-2020-01-{i:00}.zip"), "");
+backup.RunDaily();
+var daily = Directory.GetFiles(backup.Folder).Order().ToList();
+Check("daily backup is made and old ones go", daily.Count == Backup.Kept && daily[^1].Contains($"{DateTime.Now:yyyy-MM-dd}") && backup.Problem is null);
+Check("a daily backup restores without a passphrase", backup.PrepareRestore(File.ReadAllBytes(daily[^1]), "") is null);
+using (var evil = new MemoryStream())
+{
+    using (var z = new System.IO.Compression.ZipArchive(evil, System.IO.Compression.ZipArchiveMode.Create, true)) foreach (var n in new[] { "admin.json", "tools.json", "../evil.json" }) using (var w = new StreamWriter(z.CreateEntry(n).Open())) w.Write("{}");
+    Check("a backup with a strange path is refused", backup.PrepareRestore(evil.ToArray(), "") is not null);
+}
+
 var logs = Path.Combine(folder, "logs");
 var at = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 new JsonFile<List<StoredEvent>>(Path.Combine(logs, "events.json")).Write([new("PC1", at, "ChatGPT", "troy", "Visited chatgpt.com in Firefox")]);

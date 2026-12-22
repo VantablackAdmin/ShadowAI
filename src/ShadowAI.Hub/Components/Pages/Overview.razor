@@ -4,7 +4,19 @@
 @inject DeviceStore Devices
 
 <PageTitle>Overview</PageTitle>
-<h1>@Headline</h1>
+<div class="head top">
+    <div>
+        <h1>@Headline</h1>
+        @if (_waiting.Count > 0)
+        {
+            <p class="lead">Until you decide, these stay open to everyone.</p>
+        }
+    </div>
+    <div class="gauges">
+        <Gauge Label="Tools decided" Value="_total - _waiting.Count" Total="_total" Tone="orange" />
+        <Gauge Label="Devices online" Value="_devices.Count(d => d.Online)" Total="_devices.Count" />
+    </div>
+</div>
 
 @if (_putBack.Count > 0)
 {
@@ -22,7 +34,7 @@
         }
         else
         {
-            <p class="lead">Until you decide, these stay open to everyone.</p>
+            <h2>Needs review</h2>
             <ul class="list panel">
                 @foreach (var tool in _waiting.Take(Shown))
                 {
@@ -83,6 +95,7 @@
 
 @code {
     private const int Shown = 9;
+    private int _total;
     private List<AiTool> _waiting = [];
     private List<Device> _devices = [];
     private List<StoredEvent> _recent = [];
@@ -101,7 +114,9 @@
         var events = Devices.RecentEvents(int.MaxValue);
         _use = ByTool(events);
         // The ones people already use come first.
-        _waiting = Tools.All().Where(t => t.Status == ToolStatus.Review)
+        var all = Tools.All();
+        _total = all.Count;
+        _waiting = all.Where(t => t.Status == ToolStatus.Review)
             .OrderByDescending(t => _use.TryGetValue(t.Name, out var u) ? u.People + 1 : 0).ToList();
         _devices = Devices.All();
         _recent = events.Take(6).ToList();

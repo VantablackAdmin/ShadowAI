@@ -1,6 +1,8 @@
 using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Mvc;
 using ShadowAI.Hub;
 using ShadowAI.Hub.Components;
 using ShadowAI.Hub.Data;
@@ -16,7 +18,20 @@ if (string.IsNullOrWhiteSpace(directory))
 
 // The folder holds the password hash and the hub's private key, so only this account may open it.
 if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
-else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+else
+{
+    Directory.CreateDirectory(directory);
+    File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+}
+
+Backup.ApplyRestore(directory);
+var backup = new Backup(directory, builder.Configuration["BackupDirectory"] is { Length: > 0 } folder ? folder : Path.Combine(directory, "backups"));
+builder.Services.AddSingleton(backup);
+builder.Services.AddHostedService<DailyBackup>();
+// Tells systemd when the hub is ready. Does nothing when it runs any other way.
+builder.Services.AddSystemd();
+// Keeps people signed in across restarts, also when the service cannot write to the home folder.
+builder.Services.AddDataProtection().SetApplicationName("ShadowAI").PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(directory, "keys")));
 
 builder.Services.AddSingleton(new ToolStore(directory));
 builder.Services.AddSingleton(new AdminStore(directory));
@@ -95,6 +110,29 @@ app.UseAntiforgery();
 
 app.MapRazorComponents<App>();
 app.MapAgentApi();
+app.MapPost("/backup/download", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Backup backups) =>
+{
+    if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
+    var form = await ctx.Request.ReadFormAsync();
+    var passphrase = form["passphrase"].ToString();
+    return passphrase.Length < Backup.MinimumLength || passphrase != form["repeat"]
+        ? Results.Redirect("/backup?result=passphrase")
+        : Results.File(backups.Encrypted(passphrase), "application/octet-stream", $"shadowai-{DateTime.Now:yyyy-MM-dd}.saibak");
+}).RequireAuthorization();
+app.MapPost("/backup/restore", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, Backup backups, IHostApplicationLifetime life) =>
+{
+    if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();
+    var form = await ctx.Request.ReadFormAsync();
+    if (form.Files["file"] is not { Length: > 0 } upload) return Results.Redirect("/backup?result=nofile");
+    using var buffer = new MemoryStream();
+    await upload.CopyToAsync(buffer);
+    if (backups.PrepareRestore(buffer.ToArray(), form["passphrase"].ToString()) is { } problem)
+        return Results.Redirect("/backup?result=" + (problem.StartsWith("Wrong") ? "wrong" : "bad"));
+    if (!Microsoft.Extensions.Hosting.Systemd.SystemdHelpers.IsSystemdService()) return Results.Redirect("/backup?result=restart");
+    // systemd starts it again within seconds, and the restore goes in then.
+    ctx.Response.OnCompleted(() => { life.StopApplication(); return Task.CompletedTask; });
+    return Results.Content("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content='12;url=/login'><title>Restoring</title><p>Restoring the backup. The sign in page opens in a few seconds.", "text/html");
+}).RequireAuthorization().WithMetadata(new RequestSizeLimitAttribute(120_000_000));
 app.MapPost("/tools/ignore", async (HttpContext ctx, Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, ToolStore tools, UserStore users) =>
 {
     if (!await antiforgery.IsRequestValidAsync(ctx)) return Results.BadRequest();

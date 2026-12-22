@@ -1,0 +1,64 @@
+@page "/backup"
+@attribute [Authorize]
+@inject Backup Backups
+
+<PageTitle>Backup</PageTitle>
+<h1>Backup</h1>
+<p class="lead">A backup holds your tools, devices, users, logs and password, and the certificate your agents trust. If you lose that certificate, every agent has to be installed again.</p>
+
+@if (Result == "restart")
+{
+    <p class="notice" role="status">The backup is ready. Restart the hub to finish, then sign in with the password from the backup.</p>
+}
+else if (Result is not null && Messages.TryGetValue(Result, out var message))
+{
+    <p class="error" role="alert">@message</p>
+}
+@if (Backups.Problem is not null)
+{
+    <p class="error" role="alert">The automatic backup failed. @Backups.Problem</p>
+}
+
+<div class="agents">
+    <section class="panel pad">
+        <h2>Save a copy</h2>
+        <p class="help">Keep it on another machine. There is no way to open it without the passphrase.</p>
+        <form method="post" action="/backup/download">
+            <AntiforgeryToken />
+            <label>Passphrase, @Backup.MinimumLength characters or more
+                <input type="password" name="passphrase" minlength="@Backup.MinimumLength" required autocomplete="new-password" />
+            </label>
+            <label>Type it again <input type="password" name="repeat" required autocomplete="new-password" /></label>
+            <button type="submit">Download backup</button>
+        </form>
+    </section>
+    <section class="panel pad">
+        <h2>Restore</h2>
+        <p class="help">Replaces everything in this hub. What is here now is kept in the data folder.</p>
+        <form method="post" action="/backup/restore" enctype="multipart/form-data">
+            <AntiforgeryToken />
+            <label>Backup file <input type="file" name="file" accept=".saibak,.zip" required /></label>
+            <label>Passphrase, not needed for an automatic backup <input type="password" name="passphrase" autocomplete="off" /></label>
+            <button type="submit" class="danger">Restore this backup</button>
+        </form>
+    </section>
+</div>
+
+<h2>Automatic backups</h2>
+<p class="lead">
+    @(Backups.Latest is { } latest ? $"The last one was made {When(latest)}." : "None yet.")
+    One is made each day in <code>@Backups.Folder</code> and the last @Backup.Kept are kept. They are not encrypted, and they do not help if this disk fails.
+</p>
+
+@code {
+    [SupplyParameterFromQuery] public string? Result { get; set; }
+
+    // Looked up by name, so a link cannot put its own words on this page.
+    private static readonly Dictionary<string, string> Messages = new()
+    {
+        ["passphrase"] = $"Use the same passphrase twice, {Backup.MinimumLength} characters or more.",
+        ["nofile"] = "Choose a backup file.",
+        ["wrong"] = "Wrong passphrase, or the file is damaged.",
+        ["bad"] = "The file is damaged, or it is not a complete ShadowAI backup.",
+    };
+}

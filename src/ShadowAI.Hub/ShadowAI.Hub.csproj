@@ -15,4 +15,7 @@
     <Content Remove="Data/catalog.json" />
     <EmbeddedResource Include="Data/catalog.json" LogicalName="catalog.json" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.*" />
+  </ItemGroup>
 </Project>

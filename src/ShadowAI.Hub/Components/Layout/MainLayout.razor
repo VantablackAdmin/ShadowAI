@@ -9,7 +9,7 @@
                 <nav aria-label="Main">
                     @foreach (var (path, name) in Pages)
                     {
-                        <a href="/@path" aria-current="@(Section == path ? "page" : null)">@name</a>
+                        <a href="/@path" aria-current="@(Section == path ? "page" : null)"><Icon Name="@name.ToLowerInvariant()" />@name</a>
                     }
                 </nav>
                 <form method="post" action="/logout">
@@ -27,7 +27,7 @@
 
 @code {
     private static readonly (string Path, string Name)[] Pages =
-        [("", "Overview"), ("tools", "Tools"), ("devices", "Devices"), ("users", "Users"), ("activity", "Activity")];
+        [("", "Overview"), ("tools", "Tools"), ("devices", "Devices"), ("users", "Users"), ("activity", "Activity"), ("backup", "Backup")];
 
     private string Section => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '/')[0];
 }

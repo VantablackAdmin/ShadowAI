@@ -11,6 +11,23 @@ Needs the .NET 10 SDK.
 
 Open http://localhost:5100 and set the admin password (12 characters or more).
 
+### As a service on Linux
+
+    ./hub.sh
+
+Builds the hub and both agents, installs the hub in `/opt/shadowai-hub` and starts it on every boot. Run it as your
+own user, without sudo. It uses the same data as `dotnet run`, so your devices stay connected. It turns the agent
+port on if you have no `appsettings.Local.json` yet.
+
+| Task | Command |
+| --- | --- |
+| Update | `git pull && ./hub.sh`, then **Update agent** on the Devices page |
+| Status, logs | `systemctl status shadowai-hub`, `journalctl -u shadowai-hub` |
+| Stop, start | `sudo systemctl stop shadowai-hub`, `sudo systemctl start shadowai-hub` |
+| Remove, keep data | `./hub.sh remove` |
+
+Stop a hub you started with `dotnet run` first. A Windows service is not made yet.
+
 ## What works now
 
 - Overview of what needs a decision, and a board to move tools between Needs review, Approved and Blocked
@@ -20,6 +37,7 @@ Open http://localhost:5100 and set the admin password (12 characters or more).
 - Activity page: a log for each person with visits to listed AI sites and AI apps found running, exported as CSV
 - Users page: block or allow a tool for one person (Windows)
 - 5 device limit
+- Daily backups, an encrypted copy to keep elsewhere, and restore
 - Admin sign in
 
 Not covered yet: attempts to open a blocked site, private windows, stopping apps (they are reported only), other browsers, blocking installs, tools run through Node or Python, DNS log import, departments, licenses.
@@ -175,6 +193,18 @@ Agents accept only the hub's own certificate. Each device has its own key.
 
 JSON files in your local app data folder, under `ShadowAIHub`. Set `DataDirectory` to move it.
 To reset the password, stop the hub and delete `admin.json`.
+
+## Backup
+
+The hub makes a backup every day in `backups/` in the data folder and keeps the last 14. Set `BackupDirectory` to
+put them elsewhere. As a service the hub may write only to its data folder, so also add the other folder to
+`ReadWritePaths` in the service with `sudo systemctl edit shadowai-hub`. Automatic backups are not encrypted.
+
+**Download backup** on the Backup page gives one encrypted file (AES-GCM, key from your passphrase). Keep it on
+another machine. To move the hub or recover it: install it, set any password, restore the file, and sign in with
+the password from the backup. Agents reconnect if the hub has the same name and port as before.
+
+A restore goes in when the hub restarts. The files it replaces stay in `before-restore-...` in the data folder.
 
 ## Tests
 
