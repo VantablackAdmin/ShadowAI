@@ -114,7 +114,10 @@ pre { overflow-x: auto; padding: .75rem; border-radius: 10px; background: rgb(12
 label:has(+ .help) { margin-bottom: .35rem; }
 ::placeholder { color: rgb(211 200 239 / .55); }
 .rows li > span:first-child { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-details.card { margin-top: 0; padding: 1.1rem 1.25rem; border: 1px solid var(--line); }
+.agents { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.5rem; }
+.agents > div { min-width: 0; }
+.agents h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
+.agents .help { overflow-wrap: anywhere; }
 .confirm { margin: 0; padding: 0; border: 0; }
 .confirm summary { color: var(--red); }
 .confirm[open] { flex-basis: 100%; }
@@ -123,3 +126,4 @@ details.card { margin-top: 0; padding: 1.1rem 1.25rem; border: 1px solid var(--l
     .topbar { flex-wrap: wrap; gap: .5rem 1rem; padding: .75rem 1.25rem; }
     .topbar nav { order: 3; flex-basis: 100%; margin: 0; }
 }
+.agents pre { white-space: pre-wrap; overflow-wrap: anywhere; }

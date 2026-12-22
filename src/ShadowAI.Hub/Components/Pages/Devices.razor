@@ -10,71 +10,48 @@
         <h1>Devices</h1>
         <p class="sub">@_devices.Count of @DeviceStore.FreeLimit free devices in use.@(_devices.Count >= DeviceStore.FreeLimit ? " Remove one to add another." : "")</p>
     </div>
-    @if (Access.Port > 0)
-    {
-        <div class="actions">
-            @if (Access.Built)
-            {
-                <form method="post" action="/devices/package">
-                    <AntiforgeryToken />
-                    <button type="submit">Download for Windows</button>
-                </form>
-            }
-            @if (Access.LinuxBuilt)
-            {
-                <form method="post" action="/devices/package?os=linux">
-                    <AntiforgeryToken />
-                    <button type="submit">Download for Linux</button>
-                </form>
-            }
-        </div>
-    }
 </div>
 
-@if (Access.Port == 0)
-{
-    <section class="card"><h2>Turn on agent connections</h2>
-        <p>Create <code>appsettings.Local.json</code> in <code>src/ShadowAI.Hub</code> with the line below, then restart the hub.</p>
+<section class="card">
+    <h2>Add a device</h2>
+    @if (Access.Port == 0)
+    {
+        <p><strong>First, turn on agent connections.</strong> Create <code>appsettings.Local.json</code> in <code>src/ShadowAI.Hub</code> with this line, then restart the hub.</p>
         <pre>{ "AgentPort": 5443 }</pre>
-    </section>
-}
-else if (!Access.Built && !Access.LinuxBuilt)
-{
-    <section class="card"><h2>Build the agent once to download it</h2>
-        <p>Run the line for the devices you have, in the ShadowAI folder. Then reload this page.</p>
-        <p>Windows</p><pre>@WindowsBuild</pre>
-        <p>Linux</p><pre>@LinuxBuild</pre>
-    </section>
-}
-else
-{
-    <details class="card">
-        <summary>How to install</summary>
-        <p>Download the agent, unzip it on the device and run its line from that folder. The device shows up here within a minute.
-            One download works on any number of devices for 24 hours. Keep it private, since anyone who has it can add a device.</p>
-        <p>Windows, in an administrator PowerShell</p>
-        @if (Access.Built)
+    }
+    <div class="agents">
+        @foreach (var agent in Agents)
         {
-            <pre>powershell -ExecutionPolicy Bypass -File .\install.ps1</pre>
+            <div>
+                <h3>@agent.Name</h3>
+                @if (!agent.Built)
+                {
+                    <p>Not built yet. Run this in the ShadowAI folder on this computer, then reload the page.</p>
+                    <pre>@agent.Build</pre>
+                    <p class="help">The hub looks in @agent.Folder</p>
+                }
+                else if (Access.Port == 0)
+                {
+                    <p>Built. The download appears here once connections are on.</p>
+                }
+                else
+                {
+                    <form method="post" action="/devices/package?os=@agent.Os">
+                        <AntiforgeryToken />
+                        <button type="submit">Download for @agent.Name</button>
+                    </form>
+                    <p>Unzip it on the device, then run this from that folder@(agent.Os == "windows" ? " in an administrator PowerShell" : "").</p>
+                    <pre>@agent.Install</pre>
+                }
+            </div>
         }
-        else
-        {
-            <p class="help">Not built yet. Run this in the ShadowAI folder on the hub, then reload this page.</p>
-            <pre>@WindowsBuild</pre>
-        }
-        <p>Linux</p>
-        @if (Access.LinuxBuilt)
-        {
-            <pre>sudo sh install.sh</pre>
-        }
-        else
-        {
-            <p class="help">Not built yet. Run this in the ShadowAI folder on the hub, then reload this page.</p>
-            <pre>@LinuxBuild</pre>
-        }
-        <p class="help">Devices connect to https://@Access.Host:@Access.Port, so they must be able to reach that name and port.</p>
-    </details>
-}
+    </div>
+    @if (Access.Port > 0)
+    {
+        <p class="help">The device shows up below within a minute. It must be able to reach https://@Access.Host:@Access.Port.
+            A download works on any number of devices for 24 hours. Keep it private, since anyone who has it can add a device.</p>
+    }
+</section>
 
 @if (_devices.Count == 0)
 {
@@ -102,8 +79,17 @@ else
 }
 
 @code {
-    private const string WindowsBuild = "dotnet publish src/ShadowAI.Agent -c Release -r win-x64 --self-contained -o agent-build";
-    private const string LinuxBuild = "dotnet publish src/ShadowAI.Agent -c Release -r linux-x64 --self-contained -o agent-build-linux";
+    private record Agent(string Name, string Os, bool Built, string Folder, string Build, string Install);
+
+    private Agent[] Agents =>
+    [
+        new("Windows", "windows", Access.Built, Access.BuildDirectory,
+            "dotnet publish src/ShadowAI.Agent -c Release -r win-x64 --self-contained -o agent-build",
+            @"powershell -ExecutionPolicy Bypass -File .\install.ps1"),
+        new("Linux", "linux", Access.LinuxBuilt, Access.LinuxBuildDirectory,
+            "dotnet publish src/ShadowAI.Agent -c Release -r linux-x64 --self-contained -o agent-build-linux",
+            "sudo sh install.sh"),
+    ];
 
     private List<Device> _devices = [];
 
